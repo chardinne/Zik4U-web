@@ -1,14 +1,16 @@
 # ZIK4U REVENUE FLOW — règles de l'argent
 > SOURCE UNIQUE : dépôt `chardinne/Zik4U`, fichier `.claude/REVENUE_FLOW.md`. Les copies de Zik4U-web, Zik4U-admin et Zik4U-api sont IDENTIQUES ; ne jamais modifier une copie.
 > Ce fichier porte les RÈGLES et les CHEMINS. Les montants, lignes et statuts se lisent en base ; le détail du calcul dans le code (`supabase/functions/calculate-payouts`, `revenuecat-webhook`).
-> Mis à jour : 2026-11-02 (BLOCK1c, remboursement après blocage).
+> Mis à jour : 2026-11-29 (WEB1, D439 et D442 : magasins seuls, montants montrés au créateur, prix web supprimés).
 
 ---
 
 ## Règle de partage
 - **Le créateur reçoit 80 % du NET encaissé par Zik4U, après commission du store** : `creator_share = montant reçu du store × 0,80`. Zik4U garde 20 %.
 - **Le chiffre « grille » (prix × 0,80) n'est PAS ce que reçoit le créateur** : mesuré ≈ 81 % de ce chiffre sur Android France (commission store et taxes). Tout écran, texte ou discours qui promet un montant se confronte au calcul réel.
-- 10 paliers de prix (migration 00080) : lire la table en base, ne pas les recopier.
+- 10 paliers de prix (migration 00080) : lire la table en base, ne pas les recopier. Prix du fan = `price_android`, `price_ios_15` / `price_ios_30` (TTC) ; les colonnes `price_web`, `price_annual_web` et `creator_revenue_usd` (80 % du prix web, jamais payé à personne) sont SUPPRIMÉES (migration 00280, WEB1-b, 29/11/2026).
+- **Seuls Google Play et l'App Store ouvrent un abonnement** (D439, 28/11/2026) : un événement RevenueCat d'un autre magasin (`store` autre que `PLAY_STORE` / `APP_STORE` : don promotionnel RevenueCat, magasin de test, facturation web RevenueCat, Amazon…) n'ouvre aucun contenu, ne compte comme abonné nulle part, n'inscrit aucun montant et ne pose pas `is_premium` : `revenuecat-webhook` le saute AVANT toute écriture, le miroir `iap2_sync_creator_subscription` n'écrit rien (migration 00279). Un événement sans magasin ne passe que s'il retire l'accès. Un code promo Google Play reste un achat Google Play (à prix 0).
+- **Montants montrés au créateur** (D442, 29/11/2026) : lus dans le grand livre (`get_creator_revenue_summary`, `revenue_events`, remboursements compris) — payé par les fans, taxes et frais du magasin, Zik4U (20 % du net), part du créateur (80 % du net) ; par palier, un NOMBRE d'abonnés seulement, jamais un montant ; avant toute vente, l'estimation de `creatorShareEstimate.ts` (fan en France), présentée comme telle.
 
 ---
 
