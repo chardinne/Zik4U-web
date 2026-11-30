@@ -15,7 +15,7 @@ describe('AUDIT2-c2 — app opens in the Privacy Policy', () => {
     expect(en).toContain("['Counting how many members use Zik4U each day; the 3-year inactivity rule', 'Date of your last visit', 'Legitimate interest: knowing how many people use Zik4U and deleting inactive accounts'],");
     expect(en).toContain('<Strong>Daily totals of app opens</Strong>: 25 months. <Strong>The date of your last visit</Strong>: until your account is deleted.');
     expect(en).toContain('Analytics (Firebase) run only if you accept them.');
-    expect(en).toContain("const LAST_UPDATED = 'November 24, 2026';");
+    expect(en).toContain("const LAST_UPDATED = 'November 30, 2026';");
   });
 
   it('French: the same, word for word as validated', () => {
@@ -23,6 +23,6 @@ describe('AUDIT2-c2 — app opens in the Privacy Policy', () => {
     expect(fr).toContain(`["Compter combien de membres utilisent Zik4U chaque jour ; règle des 3 ans d'inactivité", 'Date de votre dernière visite', 'Intérêt légitime : savoir combien de personnes utilisent Zik4U et supprimer les comptes inactifs'],`);
     expect(fr).toContain('<Strong>Totaux quotidiens des ouvertures de l&apos;app</Strong> : 25 mois. <Strong>Date de votre dernière visite</Strong> : jusqu&apos;à la suppression de votre compte.');
     expect(fr).toContain('La mesure d&apos;audience (Firebase) ne fonctionne que si vous l&apos;acceptez.');
-    expect(fr).toContain("const LAST_UPDATED = '24 novembre 2026';");
+    expect(fr).toContain("const LAST_UPDATED = '30 novembre 2026';");
   });
 });
