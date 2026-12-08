@@ -1,0 +1,15 @@
+/* SOLEIL1-b2 — the owner's galaxy on a shared card. FounderSky's styles read these variables
+   (home.module.css defines them on .root, which the shared card does not use). */
+.vars {
+  --night: #0A0A1A;
+  --night2: #120E24;
+  --violet: #9B7BFF;
+  --cyan: #5EEBFF;
+  --text: #F2F0FF;
+  --muted: rgba(242, 240, 255, 0.62);
+  --faint: rgba(242, 240, 255, 0.38);
+  --line: rgba(155, 123, 255, 0.22);
+  color: var(--text);
+}
+/* Edge to edge inside the card column (the page pads 16 px), never wider: no horizontal scroll at 390 px. */
+.box { margin: 0 -16px; }

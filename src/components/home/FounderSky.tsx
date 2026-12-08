@@ -8,6 +8,11 @@
 // change (orbit, perspective, hologram, light direction); the stepped look (phase, order, ring
 // shadow) is re-derived once per second. Stops when hidden, off screen, or "reduce motion".
 // Tap or click a planet: its card, with links to listen (Decision 180). Tap in the void: closed. The orbit holds while a finger is down.
+//
+// SOLEIL1-b2 (D495 = B, 08/12/2026) — the same galaxy on a link its owner shared from the app
+// (/card/<user>?k=…). `visitor` set: drawn for someone else (D491), so no live line, no "mostly
+// around <hour>" on the planet card (rhythm figures stay the owner's), its own screen-reader
+// label (Wb6), and the sun alone when no title is on repeat this week.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FounderGalaxy } from '@/lib/founderGalaxy';
@@ -64,7 +69,15 @@ type Tilt = { x: number; y: number };
 
 const abs = (left: number, top: number, w: number, h = w): React.CSSProperties => ({ position: 'absolute', left, top, width: w, height: h });
 
-export function FounderSky({ galaxy }: { galaxy: FounderGalaxy | null }) {
+/** SOLEIL1-b2 — the galaxy drawn for a visitor of a shared link (see the header). */
+export interface SkyVisitor {
+  /** Wb6 — screen-reader label of the galaxy. */
+  label: string;
+  /** Extra class on the box (the shared card has its own margins). */
+  boxClassName?: string;
+}
+
+export function FounderSky({ galaxy, visitor }: { galaxy: FounderGalaxy | null; visitor?: SkyVisitor }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const now = useNow();
@@ -78,7 +91,8 @@ export function FounderSky({ galaxy }: { galaxy: FounderGalaxy | null }) {
     return () => ro.disconnect();
   }, []);
 
-  if (!galaxy || galaxy.tracks.length === 0) {
+  const box = visitor?.boxClassName ? `${styles.sky} ${visitor.boxClassName}` : styles.sky;
+  if (!galaxy || (galaxy.tracks.length === 0 && !visitor)) {
     return (
       <div ref={boxRef} className={styles.sky} data-testid="founder-sky-fallback">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -87,13 +101,13 @@ export function FounderSky({ galaxy }: { galaxy: FounderGalaxy | null }) {
     );
   }
   return (
-    <div ref={boxRef} className={styles.sky} data-testid="founder-sky">
-      {width > 0 && <LiveSky galaxy={galaxy} width={width} now={now} />}
+    <div ref={boxRef} className={box} data-testid="founder-sky">
+      {width > 0 && <LiveSky galaxy={galaxy} width={width} now={now} visitor={visitor} />}
     </div>
   );
 }
 
-function LiveSky({ galaxy, width, now }: { galaxy: FounderGalaxy; width: number; now: number | null }) {
+function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width: number; now: number | null; visitor?: SkyVisitor }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const size = width - PAD * 2;
   const sphere = useMemo(() => buildSphere(size, galaxy.seed, galaxy.tracks), [size, galaxy.seed, galaxy.tracks]);
@@ -211,7 +225,7 @@ function LiveSky({ galaxy, width, now }: { galaxy: FounderGalaxy; width: number;
       ref={rootEl}
       className={styles.skyLive}
       role="img"
-      aria-label={`${HOME_TEXTS.fallbackCaption} ${galaxy.tracks.length} songs on repeat this week.`}
+      aria-label={visitor ? visitor.label : `${HOME_TEXTS.fallbackCaption} ${galaxy.tracks.length} songs on repeat this week.`}
       onPointerDown={() => { held.current = true; }}
       onPointerUp={(e) => { held.current = false; pick(e); }}
       onPointerCancel={() => { held.current = false; }}
@@ -294,7 +308,7 @@ function LiveSky({ galaxy, width, now }: { galaxy: FounderGalaxy; width: number;
       </div>
 
       {/* live line (D177 = B): cleaned titles only */}
-      {galaxy.lastClean && now !== null && (
+      {!visitor && galaxy.lastClean && now !== null && (
         <div className={`${styles.live} ${live ? '' : styles.liveOff}`} data-testid="founder-live">
           <i />
           {live ? (
@@ -317,7 +331,7 @@ function LiveSky({ galaxy, width, now }: { galaxy: FounderGalaxy; width: number;
         >
           <button type="button" className={styles.cardClose} aria-label={HOME_TEXTS.closeCard} onClick={() => setSelected(null)}>×</button>
           <div className={styles.cardLine}><b>{track.title}</b><span> · {track.artist}</span></div>
-          <em>{playsLine(track.playCount, track.peakLocalHour)}</em>
+          <em>{playsLine(track.playCount, visitor ? null : track.peakLocalHour)}</em>
           <div className={styles.listen} data-testid="planet-listen">
             <span>{HOME_TEXTS.listenLabel}</span>
             {homeListenLinks(track.artist, track.title).map((l) => (

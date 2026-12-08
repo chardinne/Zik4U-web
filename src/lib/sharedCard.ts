@@ -4,6 +4,7 @@ import { normalizeHandle } from '@/lib/publicProfile';
 import { generateMusicBio, toRarity, type MusicSignatureData, type Rarity } from '@/lib/cosmicCard';
 import { parseFingerprint, type ListeningFingerprint } from '@/lib/listeningFingerprint';
 import { FOUNDER_USERNAME, founderGalaxyEnabled } from '@/lib/founderGalaxy';
+import { buildSharedSky, type SharedSky } from '@/lib/sharedSun';
 
 // SHARE-KEY1 / WEB-PRIV1 part 2 — the ONLY place of the site that reads listening data.
 //
@@ -45,6 +46,9 @@ export interface SharedCard {
   topArtists: SharedArtist[];
   /** null: the server drew nothing (no answer, or an answer of another shape). */
   fingerprint: ListeningFingerprint | null;
+  /** SOLEIL1-b2 (D495 = B) — the owner's living galaxy, on a link shared with its key only;
+   *  null without a sun (under 30 listens, hidden listening, any error). */
+  sky?: SharedSky | null;
 }
 
 export interface ScrobbleTitleRow {
@@ -135,7 +139,11 @@ export async function getSharedCard(rawHandle: string, rawKey: unknown): Promise
     .maybeSingle();
   if (keyError || !keyRow || (keyRow as { user_id: string }).user_id !== user.id) return null;
 
-  return loadCard(sc, { ...user, username: user.username });
+  const [card, sky] = await Promise.all([
+    loadCard(sc, { ...user, username: user.username }),
+    loadSky(sc, { ...user, username: user.username }),
+  ]);
+  return { ...card, sky };
 }
 
 /** SITE2 (Decisions 174 and 189 = A, 27/10/2026): the founder's own card on /bertrand, by his
@@ -218,4 +226,31 @@ async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRo
     topArtists,
     fingerprint: fingerprintRes.error ? null : parseFingerprint(fingerprintRes.data),
   };
+}
+
+/** SOLEIL1-b2 (D495 = B) — the galaxy of a shared card, ONLY after the share-key gate above
+ *  (never for the founder page, which draws its own). The sun of the app (get_sun_signature),
+ *  its planets (get_user_defining_tracks: 7 days, cleaned titles, private listens left out), the
+ *  profile's own counters. Any error = no sky: the card shows as before. */
+async function loadSky(sc: ReturnType<typeof createServiceClient>, user: UserRow & { username: string }): Promise<SharedSky | null> {
+  try {
+    const [sunRes, tracksRes, countsRes, archetypeRes] = await Promise.all([
+      sc.rpc('get_sun_signature', { p_user_id: user.id }),
+      sc.rpc('get_user_defining_tracks', { p_user_id: user.id }),
+      sc.from('profiles').select('total_scrobbles, unique_artists_count').eq('user_id', user.id).maybeSingle(),
+      sc.from('listener_archetypes').select('archetype').eq('user_id', user.id).maybeSingle(),
+    ]);
+    if (sunRes.error || countsRes.error) return null;
+    const counts = countsRes.data as { total_scrobbles: unknown; unique_artists_count: unknown } | null;
+    return buildSharedSky({
+      userId: user.id,
+      username: user.username,
+      signature: sunRes.data,
+      tracks: tracksRes.error ? [] : tracksRes.data,
+      counts: counts ? { listens: counts.total_scrobbles, artists: counts.unique_artists_count } : null,
+      archetype: (archetypeRes.data as { archetype: string | null } | null)?.archetype ?? null,
+    });
+  } catch {
+    return null;
+  }
 }

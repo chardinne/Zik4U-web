@@ -82,7 +82,9 @@ const MODULES: Record<string, string> = {
   planetOrbit: 'e9def294a828eb133b7435b717e31a783a7b0ff068dc69bcac9eac6415b8fd9d',
   galaxyPlace: '90deaef402f9cb8169dc3abadcd8095def7ce3a0520c107ac0729924ba981fa2',
   sphereMotion: 'd98ead4ae259762f0487e8660ad6f9a9c288a2e79c624c182f5915c1d0f27a5a',
-  nearestSatelliteIndex: '3aac3eff6518b96ff890a9a908e9c471f8d0c1e1e0063b7ec93abaab39c7da0d'
+  nearestSatelliteIndex: '3aac3eff6518b96ff890a9a908e9c471f8d0c1e1e0063b7ec93abaab39c7da0d',
+  // SOLEIL1-b2 (08/12/2026): the app's reading of the sun (develop 4c07abdb).
+  sunReading: '803cfdb17f8be4ba266bac0ef1a061978b04620c5acea46d333898f4067ea00a'
 };
 const TRACKS = [
   ['9aff587923b430cfa24bccf81d3e30df', 9, 20], ['19a351a9b370e495a6c0143b6db769e5', 7, 21],

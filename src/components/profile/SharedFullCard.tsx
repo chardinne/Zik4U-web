@@ -11,6 +11,8 @@ import type { SharedCard, SharedTrack } from '@/lib/sharedCard';
 import { ListenButton } from './ListenButton';
 import { SillonDisc } from './SillonDisc';
 import { WaitlistForm } from '@/components/waitlist/WaitlistForm';
+import { SHARED_SUN_TEXTS } from '@/lib/sharedSun';
+import { SharedSunSection } from './SharedSunSection';
 
 // SHARE-KEY1 / WEB-PRIV1 part 2 — the full music card, rendered ONLY for a link that
 // carries its owner's valid share key (data from getSharedCard). Pure rendering.
@@ -202,20 +204,23 @@ export function MusicDnaCard({ card, footerUrl }: { card: SharedCard; footerUrl:
 }
 
 export function SharedFullCard({ card }: { card: SharedCard }) {
-  const displayName = card.displayName;
   return (
     <main style={{ zoom: CARD_ZOOM, minHeight: '125vh', backgroundColor: '#0A0A1A', color: '#F0F0FF', fontFamily: 'Inter, system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '24px 16px 48px' }}>
       <div style={{ width: '100%', maxWidth: 400, display: 'flex', flexDirection: 'column' }}>
+
+        {/* SOLEIL1-b2 (D495 = B): the owner's living galaxy and the reading of their sun, on top. */}
+        {card.sky && <SharedSunSection sky={card.sky} />}
 
         <MusicDnaCard card={card} footerUrl={`zik4u.com/@${card.username}`} />
 
         {/* ── CTA ─────────────────────────────────────────────── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', marginTop: 28 }}>
+          {/* SOLEIL1-b2 (D496 = A, Wb4-Wb5). */}
           <p style={{ textAlign: 'center', fontSize: 16, fontWeight: 700, color: '#fff', margin: 0 }}>
-            Listen to what {displayName} hears
+            {SHARED_SUN_TEXTS.ctaTitle}
           </p>
           <p style={{ textAlign: 'center', fontSize: 13, color: 'rgba(255,255,255,0.4)', margin: 0 }}>
-            Real music. Real identity. For real.
+            {SHARED_SUN_TEXTS.ctaSub}
           </p>
 
           {/* SITE1-5 (Decision 183 = A): the waitlist instead of store buttons until the store listings exist. */}
