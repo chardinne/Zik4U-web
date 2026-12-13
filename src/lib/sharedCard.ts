@@ -1,7 +1,7 @@
 import { signedAvatarUrl } from '@/lib/avatarLink';
 import { createServiceClient } from '@/lib/supabase-server';
 import { normalizeHandle } from '@/lib/publicProfile';
-import { generateMusicBio, toRarity, type MusicSignatureData, type Rarity } from '@/lib/cosmicCard';
+import { toRarity, type Rarity } from '@/lib/cosmicCard';
 import { parseFingerprint, type ListeningFingerprint } from '@/lib/listeningFingerprint';
 import { FOUNDER_USERNAME, founderGalaxyEnabled } from '@/lib/founderGalaxy';
 import { buildSharedSky, type SharedSky } from '@/lib/sharedSun';
@@ -169,7 +169,7 @@ export async function getFounderCard(): Promise<SharedCard | null> {
 async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRow & { username: string }): Promise<SharedCard> {
   const TITLE_COLUMNS = 'track_title, artist_name, track_title_normalized, artist_name_normalized, artist_name_confidence';
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [last, archetypeRes, distributionRes, signatureRes, recentRes, topRes, fingerprintRes] = await Promise.all([
+  const [last, archetypeRes, distributionRes, recentRes, topRes, fingerprintRes] = await Promise.all([
     sc.from('scrobbles').select(`${TITLE_COLUMNS}, played_at`)
       .eq('user_id', user.id).eq('is_private', false)
       .order('played_at', { ascending: false }).limit(1),
@@ -177,7 +177,6 @@ async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRo
       .select('archetype, confidence, total_scrobbles_snapshot, archetype_secondary, archetype_secondary_confidence, archetype_previous, archetype_shifted_at')
       .eq('user_id', user.id).maybeSingle(),
     sc.rpc('get_archetype_distribution'),
-    sc.rpc('get_music_signature', { p_user_id: user.id }),
     sc.from('scrobbles').select(TITLE_COLUMNS)
       .eq('user_id', user.id).eq('is_private', false)
       .gte('played_at', sevenDaysAgo)
@@ -189,7 +188,6 @@ async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRo
   const lastRow = ((last.data as ScrobbleTitleRow[] | null) ?? [])[0] ?? null;
   const archetypeRow = (archetypeRes.data as ArchetypeRow | null) ?? null;
   const distribution = (distributionRes.data as { archetype: string; percentage: number }[] | null) ?? [];
-  const signature = (signatureRes.data as MusicSignatureData | null) ?? null;
   const recent = (recentRes.data as ScrobbleTitleRow[] | null) ?? [];
   const topArtists = ((topRes.data as { artist_name: string; play_count: number | string }[] | null) ?? [])
     .slice(0, 4)
@@ -200,13 +198,13 @@ async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRo
   // Same rounding as the app's rarity badge (useArchetypeRarity).
   const rawPct = Number(distribution.find((d) => d.archetype === archetype)?.percentage);
   const rarityPct = Number.isFinite(rawPct) ? Math.round(rawPct) : 100;
-  const musicBio = generateMusicBio(signature);
 
   return {
     username: user.username,
     displayName: user.display_name ?? user.username,
     avatarUrl: await signedAvatarUrl(sc, user.avatar_url),
-    bioText: user.bio ?? (!musicBio.isEmpty ? musicBio.signature : null),
+    // NETTOYAGE1 T4 (D413 = A): only the member's own words; never the generated « Evening · Fan of … · N plays ».
+    bioText: user.bio && user.bio.trim() !== '' ? user.bio : null,
     lastPlayed: lastRow ? displayTrack(lastRow) : null,
     onRepeat: top,
     archetype,

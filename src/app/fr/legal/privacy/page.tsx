@@ -12,7 +12,7 @@ export const metadata = generatePageMetadata(
   '/fr/legal/privacy',
 );
 
-const LAST_UPDATED = '30 novembre 2026';
+const LAST_UPDATED = '12 décembre 2026';
 const PRIVACY = 'privacy@zik4u.com';
 
 export default function PolitiqueConfidentialitePage() {
@@ -83,7 +83,9 @@ export default function PolitiqueConfidentialitePage() {
           lui-même) et lien vers la pochette. La durée écoutée distingue une vraie écoute d&apos;un titre zappé ou
           laissé tourner ; l&apos;empreinte distingue deux versions d&apos;un même titre. Les autres membres ne voient
           ni l&apos;une ni l&apos;autre. Elle ignore
-          toutes les autres notifications. Vous pouvez retirer l&apos;accès aux notifications à tout moment dans les
+          toutes les autres notifications. Les vidéos des chaînes qui ne sont pas de la musique (actualité, débats,
+          publicités) ne sont pas gardées : une liste que nous tenons, et les chaînes que vous retirez vous-même avec
+          « Not music ». Vous pouvez retirer l&apos;accès aux notifications à tout moment dans les
           réglages de votre téléphone ; la captation s&apos;arrête alors. Les écoutes faites en mode privé sont marquées
           comme privées.
         </P>
