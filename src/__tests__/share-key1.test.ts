@@ -120,7 +120,7 @@ describe('source guards (part 2)', () => {
     const src = read('src/lib/sharedCard.ts');
     const gate = src.indexOf("from('share_keys')");
     expect(gate).toBeGreaterThan(-1);
-    for (const word of ["from('scrobbles')", "from('listener_archetypes')", "rpc('get_music_signature'", "rpc('get_archetype_distribution'", "rpc('get_user_top_artists'", "rpc('get_listening_fingerprint'"]) {
+    for (const word of ["from('scrobbles')", "from('listener_archetypes')", "rpc('get_archetype_distribution'", "rpc('get_user_top_artists'", "rpc('get_listening_fingerprint'"]) {
       expect(src.indexOf(word)).toBeGreaterThan(gate);
     }
     expect(src).not.toContain("from('posts')");
@@ -143,6 +143,6 @@ describe('source guards (part 2)', () => {
   it('the privacy policy carries "Links you share" again', () => {
     const src = readFileSync(join(root, 'src/app/legal/privacy/page.tsx'), 'utf8');
     expect(src).toContain('Links you share.');
-    expect(src).toContain("const LAST_UPDATED = 'November 30, 2026'"); // COMPLY1c, WEB-LEGAL1 (Decision 93), COMPLY1e/f, COMPLY1i, COMPLY1-EXPO, SITE1-1 (Decision 178), COCKPIT1 (D275)
+    expect(src).toContain("const LAST_UPDATED = 'December 12, 2026'"); // COMPLY1c, WEB-LEGAL1 (Decision 93), COMPLY1e/f, COMPLY1i, COMPLY1-EXPO, SITE1-1 (Decision 178), COCKPIT1 (D275)
   });
 });

@@ -11,7 +11,7 @@ export const metadata = generatePageMetadata(
   '/legal/privacy',
 );
 
-const LAST_UPDATED = 'November 30, 2026';
+const LAST_UPDATED = 'December 12, 2026';
 const PRIVACY = 'privacy@zik4u.com';
 
 export default function PrivacyPolicyPage() {
@@ -71,7 +71,9 @@ export default function PrivacyPolicyPage() {
           long you actually listened, time played, the app you listened in, a coded fingerprint of the track&apos;s ID
           in that app when the app provides one (never the ID itself), and a link to the cover art. How long you
           listened tells a real listen from a track skipped or left running; the fingerprint tells two versions of a
-          track apart. Other members never see either. It ignores every other notification. You can
+          track apart. Other members never see either. It ignores every other notification. Videos from channels
+          that are not music (news, talks, ads) are not kept: a list we maintain, and the channels you remove
+          yourself with &quot;Not music&quot;. You can
           revoke notification access at any time in your phone settings; capture then stops. Listens made in private
           mode are marked private.
         </P>
