@@ -1,0 +1,243 @@
+// GALAXIE2-a — the personal sun, photographed like a solar observatory image (Skia runtime shader).
+// The disc is a physical luminance (limb darkening, granulation = variety of artists D53, the
+// bright chromospheric network, active regions that grow with the week's light D487, thin dark
+// filaments), rendered through a colour map built from the member's sun colour (D52) the way
+// observatory images are (black -> deep colour -> bright colour -> pale), so the surface stays
+// readable instead of burning white. Above the limb: the spicule fringe, the prominences of the
+// day's flares (D487, warm plasma), the corona of the nights (owner only, D502), then the
+// halation of the lens. Premultiplied output: the disc is opaque, the rest is additive light whose
+// alpha veils the faint stars behind (as on a photograph).
+uniform float2 center;
+uniform float radius;       // photosphere radius (px)
+uniform float3 sunCol;      // personal colour, linear
+uniform float power;        // light of the week (activity) 0.4..1.4
+uniform float variety;      // 0..1 -> granulation size and contrast
+uniform float time;         // seconds
+uniform float pulse;        // live pulse 0..1
+uniform float glowScale;    // reach of the halation (x radius)
+uniform float exposure;     // 1 = profile; lower = receded / frozen backdrop
+uniform float seed;
+uniform float flares;       // 0..3 prominences on the limb (flares of the day)
+uniform float3 flareA;      // their angles (radians, 0 = right, counter-clockwise, y up)
+uniform float spot;         // 0 / 1 sunspot of the loop
+uniform float2 spotPos;     // its place on the disc (unit disc, y up)
+uniform float corona;       // 0 / 1 corona of the nights
+uniform float quality;      // 1 = full surface; 0 = light (weak phones)
+
+const float PI = 3.14159265;
+
+float3 toSrgb(float3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+float3 toLinear(float3 c) { return c * c * (c * 0.305306011 + 0.682171111) + c * 0.012522878; }
+
+float hash31(float3 p) {
+  p = fract(p * float3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float3 hash33(float3 p) {
+  p = fract(p * float3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+// gradient noise (Perlin-like, -1..1): smooth ridges for the filaments, no value-noise blocks
+float gnoise(float3 p) {
+  float3 i = floor(p); float3 f = fract(p);
+  float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float n000 = dot(hash33(i) * 2.0 - 1.0, f);
+  float n100 = dot(hash33(i + float3(1, 0, 0)) * 2.0 - 1.0, f - float3(1, 0, 0));
+  float n010 = dot(hash33(i + float3(0, 1, 0)) * 2.0 - 1.0, f - float3(0, 1, 0));
+  float n110 = dot(hash33(i + float3(1, 1, 0)) * 2.0 - 1.0, f - float3(1, 1, 0));
+  float n001 = dot(hash33(i + float3(0, 0, 1)) * 2.0 - 1.0, f - float3(0, 0, 1));
+  float n101 = dot(hash33(i + float3(1, 0, 1)) * 2.0 - 1.0, f - float3(1, 0, 1));
+  float n011 = dot(hash33(i + float3(0, 1, 1)) * 2.0 - 1.0, f - float3(0, 1, 1));
+  float n111 = dot(hash33(i + float3(1, 1, 1)) * 2.0 - 1.0, f - float3(1, 1, 1));
+  return mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+             mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
+}
+float fbm(float3 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * gnoise(p); p = p * 2.03 + 1.7; a *= 0.5; }
+  return s;  // ~ -0.6..0.6
+}
+// Worley: (F1, F2)
+float2 worley(float3 p) {
+  float3 i = floor(p); float3 f = fract(p);
+  float f1 = 9.0, f2 = 9.0;
+  for (int z = -1; z <= 1; z++)
+  for (int y = -1; y <= 1; y++)
+  for (int x = -1; x <= 1; x++) {
+    float3 o = float3(float(x), float(y), float(z));
+    float3 d = o + hash33(i + o) - f;
+    float dd = dot(d, d);
+    if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+  }
+  return float2(sqrt(f1), sqrt(f2));
+}
+
+// observatory colour map from the member's colour (sRGB): u < 1 = the colour, darker (luminance
+// falls with u, so the limb really darkens); u = 1 = the full colour; u > 1 = paler toward white
+// (the centre glows without burning). Works for bright (cyan, gold) and dark (violet) colours.
+float3 cmap(float u, float3 cs) {
+  // bright hues (cyan, gold) are brought down to a middle luminance at u = 1 so the disc keeps a
+  // real range from its pale centre to its dark limb; dark hues (violet) are left as they are
+  float lum = dot(cs, float3(0.2126, 0.7152, 0.0722));
+  float3 cn = cs * min(1.0, 0.56 / max(lum, 1e-3));
+  if (u <= 1.0) { return cn * max(u, 0.0); }
+  float w = 1.0 - exp(-(u - 1.0) * 1.35);
+  return mix(cn, float3(1.0, 0.99, 0.97), w);
+}
+
+// one prominence (q in sun radii, y up): a cloud of glowing plasma standing on the limb at angle
+// a, threaded by fine fibres along the field lines (mostly upright), brighter at its base, with a
+// — the way they look on H-alpha photographs
+float prominence(float2 q, float a, float h, float k) {
+  float2 N = float2(cos(a), sin(a));
+  float2 T = float2(-N.y, N.x);
+  float2 v = q - N;
+  float tn = dot(v, T), nn = dot(v, N);
+  if (nn < -0.03) { return 0.0; }
+  float u = nn / h;                                   // 0 at the limb, 1 at the top
+  float lean = 0.25 * gnoise(float3(k * 3.1, 0.0, 1.0));
+  float tc = tn / h - lean * u;                       // leaning a little
+  float wob = 0.38 * gnoise(float3(tc * 2.2, u * 1.6, k + 5.0)) + 0.15 * gnoise(float3(tc * 6.0, u * 5.0, k + 9.0));
+  float eo = length(float2(tc / 0.9, pow(max(u, 0.0), 0.85))) + wob;
+  float env = smoothstep(1.05, 0.5, eo);
+  float fib = fbm(float3(tc * 14.0, u * 3.5, k + time * 0.02));       // upright threads
+  float clump = fbm(float3(tc * 5.0, u * 5.0, k + 3.0 + time * 0.01));
+  float tex = max(0.05 + 1.3 * fib + 1.1 * clump, 0.0);
+  float base = 1.25 - 0.55 * clamp(u, 0.0, 1.0);
+  float I = env * tex * tex * base;
+  return I;
+}
+
+half4 main(float2 xy) {
+  float2 q = (xy - center) / radius;
+  q.y = -q.y;
+  float r = length(q);
+  float3 cs = toSrgb(sunCol / max(max(sunCol.r, sunCol.g), max(sunCol.b, 1e-4)));
+  float P = clamp(power, 0.3, 1.5);
+  float aa = 1.2 / radius;  // one pixel, in radii
+
+  // ── the disc ────────────────────────────────────────────────────────────────
+  float3 disc = float3(0.0);
+  if (r < 1.0 + aa) {
+    float rr = min(r, 0.9999);
+    float mu = sqrt(1.0 - rr * rr);
+    float3 n = float3(q / max(r, 1e-4) * rr, mu);
+    float3 s = n + float3(seed * 0.37, seed * 0.11, 0.0);
+    // granulation (D53): finer and more contrasted with more artists; soft cells, faded out
+    // when a cell gets close to a pixel (no shimmer on the phone). Weak phones (quality 0) keep
+    // the mottling only: the two cellular patterns are the costly part of the disc.
+    float gran = 0.6, cg = 0.0, net = 0.0;
+    float mot = fbm(s * 7.0 + float3(3.0, seed, time * 0.003));   // mottling (large soft clouds)
+    if (quality > 0.5) {
+      float gs = mix(22.0, 34.0, variety);
+      float2 w = worley(s * gs + float3(0.0, 0.0, time * 0.04));
+      gran = 1.0 - smoothstep(0.0, 0.85, w.x) + 0.35 * smoothstep(0.0, 0.5, w.y - w.x);
+      float cellPx = radius / gs;
+      cg = mix(0.05, 0.10, variety) * smoothstep(2.5, 8.0, cellPx);
+      // chromospheric network: bright mottled boundaries of the supergranules
+      float2 ws = worley(s * mix(5.0, 7.0, variety) + float3(9.1, 2.3, time * 0.004));
+      float edge = 1.0 - smoothstep(0.0, 0.38, ws.y - ws.x);
+      float mott = smoothstep(0.42, 0.78, 0.5 + fbm(s * 26.0 + 4.0));   // broken into bright mottles
+      net = edge * mott;
+    }
+    // active regions (plage) in the royal belts, more with a brighter week
+    float lat = abs(n.y);
+    float belt = smoothstep(0.08, 0.2, lat) * smoothstep(0.62, 0.42, lat);
+    float ar = smoothstep(0.18 - 0.1 * (P - 0.7), 0.42, fbm(s * 2.3 + float3(seed, 1.0, 0.0)) + 0.18) * belt;
+    float arTex = 0.6 + 0.8 * max(fbm(s * 14.0 + 7.0), 0.0);
+    // dark filaments: soft sinuous ribbons, sparse
+    float rid = 1.0 - abs(gnoise(s * 2.2 + float3(2.0, seed, 5.0) + 0.45 * fbm(s * 4.0)));
+    float fil = smoothstep(0.90, 0.985, rid) * smoothstep(0.10, 0.28, fbm(s * 1.5 + 11.0));
+    // limb darkening (quadratic law, a bit stronger than white light: the sphere reads)
+    float x1 = 1.0 - mu;
+    float ld = 1.0 - 0.86 * x1 + 0.06 * x1 * x1;
+    float Y = ld;
+    Y *= 1.0 + cg * (gran - 0.6) * 2.0;
+    Y *= 1.0 + 0.07 * mot;
+    Y *= 1.0 + 0.12 * net * (0.5 + 0.8 * x1);          // network brighter toward the limb (faculae)
+    Y *= 1.0 + 0.30 * ar * arTex;
+    Y *= 1.0 - 0.32 * fil;
+    // the sunspot of the loop: umbra, filamentary penumbra, foreshortened by the sphere
+    if (spot > 0.5) {
+      float2 sp2 = spotPos;
+      float3 ns = float3(sp2, sqrt(max(1.0 - dot(sp2, sp2), 0.0)));
+      float ang = acos(clamp(dot(n, ns), -1.0, 1.0));
+      float3 tx = normalize(cross(ns, float3(0.0, 0.0, 1.0)) + float3(1e-4, 0.0, 0.0));
+      float3 ty = cross(ns, tx);
+      float th = atan(dot(n, ty), dot(n, tx));
+      float edgeN = 1.0 + 0.22 * gnoise(float3(cos(th) * 0.9, sin(th) * 0.9, seed)) + 0.07 * gnoise(float3(cos(th) * 3.0, sin(th) * 3.0, seed + 3.0));
+      float ru = 0.034 * (1.0 + 0.3 * gnoise(float3(cos(th) * 3.0, sin(th) * 3.0, seed + 9.0))), rp = 0.085 * edgeN;
+      float fibr = 0.72 + 0.28 * smoothstep(-0.4, 0.4, gnoise(float3(cos(th) * 7.0, sin(th) * 7.0, ang * 4.0 + seed)));
+      float pen = smoothstep(rp, rp * 0.72, ang);
+      float umb = smoothstep(ru, ru * 0.55, ang);
+      Y *= mix(1.0, 0.70 * fibr, pen);
+      Y *= mix(1.0, 0.22, umb);
+      // faculae around the spot
+      Y *= 1.0 + 0.18 * smoothstep(rp * 2.6, rp * 1.1, ang) * (1.0 - pen) * arTex;
+    }
+    // a flare brightens the surface near the foot of its prominence
+    for (int i = 0; i < 3; i++) {
+      if (float(i) >= flares) { break; }
+      float a = flareA[i];
+      float2 foot = float2(cos(a), sin(a)) * 0.93;
+      Y *= 1.0 + 0.45 * exp(-dot(q - foot, q - foot) / 0.004) * (0.6 + 0.6 * arTex);
+    }
+    Y *= 1.0 + 0.03 * pulse;
+    Y *= mix(0.92, 1.04, clamp((P - 0.4) / 1.0, 0.0, 1.0));
+    disc = toLinear(cmap(Y * 2.05 * exposure, cs));
+  }
+
+  // ── above the limb ──────────────────────────────────────────────────────────
+  float3 light = float3(0.0);
+  float rOut = max(r, 1.0);
+  float x = rOut - 1.0;
+  float ang = atan(q.y, q.x);
+  // spicule fringe of the chromosphere: a thin ragged rim in the deep colour
+  if (x < 0.06) {
+    float spic = 0.55 + 0.9 * max(fbm(float3(cos(ang) * 60.0, sin(ang) * 60.0, x * 40.0 + seed)), -0.3);
+    float fringe = exp(-x / 0.010) * spic;
+    light += toLinear(cmap(0.8, cs)) * fringe * 0.45;
+  }
+  // prominences of the day's flares (warm plasma, light of their own)
+  float pr = 0.0;
+  for (int i = 0; i < 3; i++) {
+    if (float(i) >= flares) { break; }
+    float a = flareA[i];
+    float h = 0.24 + 0.05 * float(i);
+    float2 N = float2(cos(a), sin(a));
+    if (length(q - N) < h * 1.9) { pr += prominence(q, a, h, float(i) + seed); }
+  }
+  float3 warm = float3(1.0, 0.196, 0.030);   // #FF7A30, linear
+  float3 hot = float3(1.0, 0.79, 0.53);      // #FFE6C0, linear
+  light += (warm * pr * 1.9 + hot * pr * pr * 0.35) * step(1.0, r + aa);
+  // corona of the nights (owner only, D502): pale streamers, soft, no rays toward the planets (D51)
+  float3 pale = float3(0.69, 0.955, 1.0);    // #D8FAFF, linear
+  float kcor = pow(rOut, -6.0) * 0.035;
+  float cor = 0.0;
+  if (corona > 0.5 && x < 3.0) {
+    float sm = max(0.5 + fbm(float3(cos(ang) * 2.6, sin(ang) * 2.6, seed + x * 0.6)), 0.0);
+    float strm = 0.35 + 1.2 * sm * sm;
+    cor = pow(rOut, -3.6) * strm * 0.04;
+  }
+  light += pale * (cor + kcor) * smoothstep(0.0, 0.01, x);
+  // halation of the lens: soft, in the sun's colour, paler near the disc
+  float g1 = exp(-x * 7.0 / glowScale);
+  float g2 = 1.0 / (1.0 + pow(rOut / glowScale, 3.0) * 3.0);
+  float3 midL = toLinear(cmap(0.85, cs));
+  float3 hal = mix(midL, float3(1.0), 0.18) * g1 * 0.12 + midL * g2 * 0.04;
+  light += hal * (0.75 + 0.35 * P) * (1.0 + 0.15 * pulse);
+  light *= exposure;
+
+  // compose: opaque disc (anti-aliased limb) + additive light outside
+  float cov = clamp((1.0 - r) / aa + 0.5, 0.0, 1.0);
+  float3 lightS = 1.0 - exp(-light * 1.6);           // soft shoulder for the additive light
+  float veil = clamp(g1 * 0.85 + g2 * 0.5, 0.0, 0.9);
+  float3 outLin = disc * cov + lightS * (1.0 - cov * 0.85);
+  float alpha = max(cov, veil);
+  return half4(half3(toSrgb(outLin)), half(alpha));
+}

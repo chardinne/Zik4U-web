@@ -2,7 +2,7 @@
 import { createHash } from 'crypto';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { HOME_TEXTS, agoLabel, hourLabel, playsLine, lastHeardLabel, lastRedrawnLabel, homeListenLinks } from '@/lib/homeTexts';
+import { HOME_TEXTS, agoLabel, hourLabel, playsLine, lastHeardLabel, homeListenLinks } from '@/lib/homeTexts';
 import { buildSphere, planetAt, planetUnder } from '@/lib/galaxy/sphereGeometry';
 import { founderGalaxyEnabled, seedFromUserId, toFounderTracks, FOUNDER_USERNAME } from '@/lib/founderGalaxy';
 
@@ -158,13 +158,7 @@ describe('SITE1-2 — validated texts (Decision 176 = A)', () => {
   it('keeps the texts word for word', () => {
     expect(HOME_TEXTS.kantQuote).toBe('“Music is a language of the affects.”');
     expect(HOME_TEXTS.kantSource).toBe('Immanuel Kant, 1790');
-    expect([HOME_TEXTS.titleTop, HOME_TEXTS.titleBottom]).toEqual(['Your music.', 'As it really is.']);
-    expect(HOME_TEXTS.subTouch).toBe("Tap a planet: it's a song Bertrand plays on repeat. Zik4U drew it from his real listens. Yours is next.");
-    expect(HOME_TEXTS.subPointer).toBe("Click a planet: it's a song Bertrand plays on repeat. Zik4U drew it from his real listens. Yours is next.");
-    expect(`${HOME_TEXTS.bandLead} ${HOME_TEXTS.bandListensBefore} 1,433 ${HOME_TEXTS.bandListensAfter}. ${HOME_TEXTS.bandRest}`).toBe(
-      'This is the galaxy of Bertrand, founder of Zik4U. Drawn from 1,433 real listens. Every planet is a song he plays on repeat this week. The sun shines with how he listens. It redraws itself every 15 minutes.');
-    expect(HOME_TEXTS.whyTitle).toBe('Nobody can fake a galaxy.');
-    expect(HOME_TEXTS.ideas.map((i) => i.title)).toEqual(['Captured, not declared.', 'Yours alone.', 'Alive.']);
+    // the hero, the LIVE PROFILE band and "why it's different" left with SITE3 (site3-film.test.ts)
     expect(HOME_TEXTS.footerNote).toBe('Zik4U never plays music: every play opens your own music app.');
   });
   it('formats the live parts as on the planches', () => {
@@ -175,7 +169,6 @@ describe('SITE1-2 — validated texts (Decision 176 = A)', () => {
     expect(playsLine(1, null)).toBe('1 play this week');
     const now = Date.parse('2026-10-27T12:00:00Z');
     expect(agoLabel('2026-10-27T11:59:50Z', now)).toBe('1 min ago');
-    expect(lastRedrawnLabel('2026-10-27T11:56:00Z', now)).toBe('Last redrawn 4 min ago');
     expect(lastHeardLabel('2026-10-27T10:00:00Z', 'Ainsi soit je', now)).toBe('Last heard 2 h ago · Ainsi soit je');
   });
   it('uses no long dash in visible text', () => {
@@ -184,7 +177,7 @@ describe('SITE1-2 — validated texts (Decision 176 = A)', () => {
 });
 
 describe('SITE1-2 — home page', () => {
-  const page = read('src/app/page.tsx') + read('src/components/home/HomeHero.tsx') + read('src/components/home/FounderSky.tsx');
+  const page = read('src/app/page.tsx') + read('src/components/home/HomeFilm.tsx') + read('src/components/home/FounderSky.tsx');
   it('shows the whole galaxy on arrival: no planet card until a tap (Bertrand, 27/10)', () => {
     const sky = read('src/components/home/FounderSky.tsx');
     expect(sky).toContain('useState<number | null>(null)');

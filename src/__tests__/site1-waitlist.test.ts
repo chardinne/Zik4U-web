@@ -21,9 +21,9 @@ const headers = (h: Record<string, string>) => ({ get: (n: string) => h[n.toLowe
 const post = (body: unknown, h: Record<string, string> = { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }) =>
   POST({ json: async () => body, headers: headers(h) } as never);
 const HASH = waitlistIpHash('203.0.113.7', 'sb_secret_test-key');
-// SITE1-2: the home page's form lives in its hero (src/components/home/HomeHero.tsx).
+// SITE3: the home page's form lives in the last scene of its film (src/components/home/HomeFilm.tsx).
 // SITE1-3: the Listeners / Creators / Fans pages share src/components/paths/PathPage.tsx (Decision 184 = A).
-const PAGES = ['src/components/home/HomeHero.tsx', 'src/components/paths/PathPage.tsx'];
+const PAGES = ['src/components/home/HomeFilm.tsx', 'src/components/paths/PathPage.tsx'];
 
 beforeEach(() => { mockRpc.mockReset().mockResolvedValue({ data: 'ok', error: null }); mockFrom.mockClear(); });
 

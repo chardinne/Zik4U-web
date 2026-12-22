@@ -8,6 +8,7 @@
 import { createServiceClient } from '@/lib/supabase-server';
 import { ARCHETYPE_LABELS } from '@/lib/cosmicCard';
 import { parseSunSignature, type SunSignature } from '@/lib/galaxy/sunSignature';
+import { starSpots, type StarSpot } from '@/lib/galaxy2/filmLook';
 
 export const FOUNDER_USERNAME = 'bertrand';
 export const FOUNDER_DISPLAY_NAME = 'Bertrand';
@@ -34,7 +35,10 @@ export interface FounderGalaxy {
   archetypeLabel: string | null;
   tracks: FounderTrack[];
   listens: number;
+  /** profiles.unique_artists_count, the app's own counter (SITE3: the archetype's 30-day count said 73 for 209). */
   artists: number | null;
+  /** SITE3: one star per artist, placed as in the app; never the artists' codes. */
+  stars: StarSpot[];
   /** D177 = B: last listen whose title and artist were cleaned by the server, else null. */
   lastClean: { title: string; artist: string; playedAt: string } | null;
   fetchedAt: string;
@@ -79,21 +83,24 @@ export async function getFounderGalaxy(): Promise<FounderGalaxy | null> {
     const u = user as { id: string; username: string; deleted_at: string | null; is_banned: boolean | null } | null;
     if (error || !u || u.deleted_at || u.is_banned === true) return null;
 
-    const [sunRes, tracksRes, archetypeRes, lastRes] = await Promise.all([
+    const [sunRes, tracksRes, archetypeRes, lastRes, countRes, memoryRes] = await Promise.all([
       sc.rpc('get_sun_signature', { p_user_id: u.id }),
       sc.rpc('get_user_defining_tracks', { p_user_id: u.id }),
-      sc.from('listener_archetypes').select('archetype, unique_artists').eq('user_id', u.id).maybeSingle(),
+      sc.from('listener_archetypes').select('archetype').eq('user_id', u.id).maybeSingle(),
       sc.from('scrobbles')
         .select('track_title_normalized, artist_name_normalized, played_at')
         .eq('user_id', u.id).eq('is_private', false)
         .not('track_title_normalized', 'is', null).not('artist_name_normalized', 'is', null)
         .order('played_at', { ascending: false }).limit(1),
+      sc.from('profiles').select('unique_artists_count').eq('user_id', u.id).maybeSingle(),
+      sc.rpc('get_galaxy_memory', { p_user_id: u.id }),
     ]);
     const sun = sunRes.error ? null : parseSunSignature(sunRes.data);
     if (!sun) return null;
-    const a = (archetypeRes.data as { archetype: string | null; unique_artists: number | null } | null) ?? null;
+    const a = (archetypeRes.data as { archetype: string | null } | null) ?? null;
     const archetype = a?.archetype && a.archetype !== 'emerging' ? a.archetype : null;
     const last = ((lastRes.data as { track_title_normalized: string; artist_name_normalized: string; played_at: string }[] | null) ?? [])[0];
+    const artists = Number((countRes.data as { unique_artists_count: unknown } | null)?.unique_artists_count);
     return {
       seed: seedFromUserId(u.id),
       sun,
@@ -101,7 +108,8 @@ export async function getFounderGalaxy(): Promise<FounderGalaxy | null> {
       archetypeLabel: archetype ? ARCHETYPE_LABELS[archetype] ?? null : null,
       tracks: tracksRes.error ? [] : toFounderTracks(tracksRes.data),
       listens: sun.listens,
-      artists: typeof a?.unique_artists === 'number' && a.unique_artists > 0 ? a.unique_artists : null,
+      artists: Number.isFinite(artists) && artists > 0 ? artists : null,
+      stars: memoryRes.error ? [] : starSpots(memoryRes.data),
       lastClean: last ? { title: last.track_title_normalized, artist: last.artist_name_normalized, playedAt: last.played_at } : null,
       fetchedAt: new Date().toISOString(),
     };

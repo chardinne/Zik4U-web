@@ -15,6 +15,8 @@
   min-height: 100vh;
   overflow-x: hidden;
 }
+/* SITE3: under the home page's scene, which cancels the site's zoom itself (film.module.css). */
+.unzoomed { zoom: 1; min-height: 0; overflow: visible; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 .top { display: flex; align-items: center; justify-content: space-between; height: 56px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.02em; color: var(--text); text-decoration: none; font-size: 16px; }
@@ -60,7 +62,6 @@
 .card em { display: block; font-style: normal; margin-top: 3px; font-size: 12px; color: var(--cyan); }
 @media (min-width: 900px) { .card { padding: 12px 14px; bottom: 5%; } .cardLine b { font-size: 15px; } }
 
-.copy { position: relative; z-index: 3; margin-top: 14px; }
 .kant { margin: 0 0 12px; }
 .kant blockquote { margin: 0; font-size: 15px; font-style: italic; color: var(--muted); }
 .kant figcaption { font-size: 11px; color: var(--faint); margin-top: 2px; }
@@ -74,25 +75,10 @@
   .subPointer { display: inline; }
 }
 
-.band { margin: 18px 0 0; border-radius: 18px; padding: 16px; background: linear-gradient(135deg, rgba(94, 235, 255, 0.1), rgba(155, 123, 255, 0.12)); border: 1px solid rgba(94, 235, 255, 0.35); }
-.band p { font-size: 14.5px; line-height: 1.55; color: var(--muted); margin: 0; }
-.band p b { color: var(--text); }
-.band strong { color: var(--cyan); }
-.pulse { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: 0.16em; font-weight: 700; color: #2EE59D; margin-bottom: 8px; }
-.pulse i { width: 8px; height: 8px; border-radius: 50%; background: #2EE59D; box-shadow: 0 0 0 4px rgba(46, 229, 157, 0.18); }
-.meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.meta span { font-size: 11.5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-.dnaLink { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(94, 235, 255, 0.35); color: var(--cyan); font-weight: 600; font-size: 14px; text-decoration: none; }
-.dnaLink:hover { border-color: var(--cyan); background: rgba(94, 235, 255, 0.06); }
-.caption { font-size: 12px; color: var(--faint); margin-top: 12px; line-height: 1.5; }
 
 .section { padding: 44px 0 0; }
 .label { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .h2 { font-family: var(--font-bebas), Inter, sans-serif; font-weight: 400; font-size: 34px; margin: 8px 0 18px; }
-.ideas { display: grid; gap: 14px; }
-.idea { border-top: 1px solid var(--line); padding-top: 16px; }
-.idea h3 { font-size: 17px; margin: 0 0 6px; }
-.idea p { font-size: 14px; color: var(--muted); line-height: 1.55; margin: 0; }
 .doors { display: grid; gap: 10px; }
 .door { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; justify-content: space-between; align-items: center; color: var(--text); text-decoration: none; }
 .door:hover { border-color: var(--violet); }
@@ -109,11 +95,9 @@
   .hero { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; padding: 24px 0; }
   .sky { order: 2; margin: 0; border-radius: 28px; aspect-ratio: 1 / 1.02; }
   .sky::after { display: none; }
-  .copy { margin-top: 0; }
   .title { font-size: 78px; }
   .sub { font-size: 18px; }
   .kant blockquote { font-size: 17px; }
-  .ideas { grid-template-columns: repeat(3, 1fr); gap: 28px; }
   .doors { grid-template-columns: repeat(3, 1fr); }
   .footer span { width: auto; }
 }
