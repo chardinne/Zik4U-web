@@ -1,0 +1,163 @@
+// GALAXIE2-b1 - the protostar (D499 = A, under 30 real listens), photographed like a young stellar
+// object on a Hubble plate (HH 30, the Butterfly star): an edge-on disc of dust whose dark lane
+// hides the newborn star, two lobes of reflected light rising from the disc's surfaces, and thin
+// jets with glowing knots along the poles. It warms with every listen (progress 0..1): the ember
+// brightens and turns from deep red to orange, the lane thins, the lobes and the jets reach out.
+// Same layout as before (dust disc leaned by PROTOSTAR_DISC_TILT, colours of protostar.ts).
+// Premultiplied output: the lane is a dark silhouette that hides the sky behind it; the light is
+// additive, its alpha veils the faint stars behind (as on a photograph).
+uniform float2 center;
+uniform float radius;       // size of the object (px): the disc spans about 0.95 radius each side
+uniform float tilt;         // lean of the disc in the image (rad, counter-clockwise, y up)
+uniform float progress;     // listens / 30, 0..1
+uniform float time;         // seconds
+uniform float exposure;     // 1 = profile; lower = receded / frozen backdrop
+uniform float seed;
+uniform float quality;      // 1 = full texture; 0 = light (weak phones)
+
+const float PI = 3.14159265;
+
+float3 toSrgb(float3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+float sq(float x) { return x * x; }
+
+float3 hash33(float3 p) {
+  p = fract(p * float3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float gnoise(float3 p) {
+  float3 i = floor(p); float3 f = fract(p);
+  float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float n000 = dot(hash33(i) * 2.0 - 1.0, f);
+  float n100 = dot(hash33(i + float3(1, 0, 0)) * 2.0 - 1.0, f - float3(1, 0, 0));
+  float n010 = dot(hash33(i + float3(0, 1, 0)) * 2.0 - 1.0, f - float3(0, 1, 0));
+  float n110 = dot(hash33(i + float3(1, 1, 0)) * 2.0 - 1.0, f - float3(1, 1, 0));
+  float n001 = dot(hash33(i + float3(0, 0, 1)) * 2.0 - 1.0, f - float3(0, 0, 1));
+  float n101 = dot(hash33(i + float3(1, 0, 1)) * 2.0 - 1.0, f - float3(1, 0, 1));
+  float n011 = dot(hash33(i + float3(0, 1, 1)) * 2.0 - 1.0, f - float3(0, 1, 1));
+  float n111 = dot(hash33(i + float3(1, 1, 1)) * 2.0 - 1.0, f - float3(1, 1, 1));
+  return mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+             mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
+}
+float fbm(float3 p, int oct) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) {
+    if (i >= oct) { break; }
+    s += a * gnoise(p); p = p * 2.07 + 1.3; a *= 0.5;
+  }
+  return s;  // ~ -0.6..0.6
+}
+
+// one lobe of reflected light (q in object units, the lobe rises along +y): a cavity carved by the
+// outflow, its walls brighter than its inside, fading with distance from the star, threaded by
+// filaments that drift very slowly
+float lobe(float2 q, float reach, float k, int oct) {
+  if (q.y <= 0.0) { return 0.0; }
+  float y = q.y;
+  float fall = exp(-pow(y / reach, 1.35)) * smoothstep(0.0, 0.04, y);
+  if (fall < 0.003) { return 0.0; }                     // dark here: skip the texture
+  fall *= smoothstep(0.003, 0.012, fall);              // no visible step at the cut
+  float w = (0.035 + 0.46 * pow(y, 0.55)) * (1.0 + 0.3 * fbm(float3(q.x * 1.5 + k, y * 1.4, seed + 2.0), 3));   // cavity half width, ragged
+  float ax = abs(q.x);
+  float ww = 0.09 + 0.27 * y;                           // wall thickness
+  if (ax > w + 3.0 * ww) { return 0.0; }                // outside the wall: nothing left to see
+  float n = fbm(float3(q.x * 4.0 + k, y * 3.0, seed + time * 0.008), oct);
+  float strands = fbm(float3(q.x * 12.0 / (0.25 + y), y * 2.2, seed + 7.0 + k), oct);
+  float wall = exp(-sq((ax - w) / ww));
+  float fill = exp(-1.6 * (ax / max(w, 1e-3)) * (ax / max(w, 1e-3)));
+  float tex = max(0.6 + 1.0 * n + 0.7 * strands, 0.0);
+  return (0.5 * wall + 0.62 * fill) * fall * tex;
+}
+
+// a jet along +y: a thread of shocked gas, a little wider far out, with knots that move outward
+float jet(float2 q, float len, float k) {
+  if (q.y <= 0.02 || abs(q.x) > 0.12 || q.y > len * 1.1) { return 0.0; }
+  float y = q.y;
+  float wob = 0.012 * gnoise(float3(y * 6.0, k, seed));
+  float wd = 0.006 + 0.016 * y;
+  float core = exp(-sq((q.x - wob) / wd));
+  float along = smoothstep(len, len * 0.55, y) * smoothstep(0.02, 0.1, y);
+  float knots = pow(max(0.5 + 0.5 * sin(y * 34.0 - time * 0.5 + k * 2.3), 0.0), 8.0);
+  // the Herbig-Haro knot where the jet hits the cloud: a soft, ragged clump, not a line
+  float2 hk = float2(q.x / (0.035 + 0.02 * len), (y - len * 0.88) / (0.03 + 0.015 * len));
+  float clump = max(0.6 + 1.2 * gnoise(float3(hk * 1.7, seed + k * 5.0)), 0.0);
+  float bow = exp(-dot(hk, hk)) * clump;
+  return core * along * (0.25 + 1.4 * knots) + bow * 0.22;
+}
+
+half4 main(float2 xy) {
+  float pr = clamp(progress, 0.0, 1.0);
+  int oct = quality > 0.5 ? 4 : 2;
+  // object coordinates: x along the disc, y along the poles (up), unit = radius
+  float2 d = (xy - center) / radius;
+  d.y = -d.y;
+  float c = cos(-tilt), s = sin(-tilt);
+  float2 q = float2(c * d.x - s * d.y, s * d.x + c * d.y);
+  float r = length(q);
+  if (r > 1.32) { return half4(0.0); }
+  float aa = 1.2 / radius;
+
+  // palette (linear): ember deep red -> orange, dust lit by it, jets of H-alpha
+  float3 emberCol = mix(float3(0.72, 0.065, 0.024), float3(1.0, 0.33, 0.07), pr);
+  float3 dustCol = float3(0.63, 0.25, 0.10);              // #D08A5C, linear
+  float3 dustHot = mix(dustCol, float3(1.0, 0.62, 0.34), 0.35 + 0.35 * pr);
+  float3 jetCol = float3(1.0, 0.16, 0.22);
+  float I0 = 1.0 + 1.1 * pr;                            // light of the newborn star
+
+  // the disc: flared (thicker outward), slightly open toward us (we see a little of its top)
+  float xd = abs(q.x);
+  float edge = smoothstep(0.98, 0.78, xd);
+  float hl = (0.034 + 0.085 * xd * xd) * (1.0 - 0.45 * pr);  // half thickness of the dark lane
+  float y0 = -0.012 - 0.01 * xd;
+  float rough = 0.012 * fbm(float3(q.x * 9.0, 0.0, seed + 3.0), 2);
+  float ly = (q.y - y0 - rough) / max(hl, 1e-3);
+  float tau = (5.5 - 3.6 * pr) * exp(-ly * ly) * edge;
+  float T = exp(-tau);
+
+  // scattered light on the disc's two surfaces, just outside the lane, strongest near the star
+  float surfW = 0.02 + 0.045 * xd;
+  float top = exp(-sq((q.y - y0 - hl * 1.25) / surfW));
+  float bot = exp(-sq((q.y - y0 + hl * 1.25) / surfW));
+  float radial = exp(-xd / (0.13 + 0.13 * pr)) * edge;
+  float surf = radial * (1.05 * top + 0.5 * bot);
+  float grain = surf > 0.002 ? max(0.7 + 0.9 * fbm(float3(q.x * 11.0, q.y * 30.0, seed + 11.0), oct), 0.0) : 1.0;
+  float3 light = dustHot * I0 * surf * grain;
+
+  // the two lobes: the upper one (tipped toward us) bright, the lower one dim and reddened
+  float reach = 0.15 + 0.2 * pr;
+  float up = lobe(q - float2(0.0, y0), reach, 1.0, oct);
+  float dn = lobe(float2(q.x, -(q.y - y0)), reach * 0.8, 4.0, oct);
+  float3 nearStar = mix(dustHot, emberCol, 0.45);
+  float tone = clamp(r / 0.6, 0.0, 1.0);
+  float3 farLobe = mix(dustCol * 0.9, float3(0.42, 0.40, 0.42), 0.55);   // scattered light turns paler outward
+  light += mix(nearStar, farLobe, tone) * up * I0 * 1.2;
+  light += (dustCol * float3(1.0, 0.7, 0.55)) * dn * I0 * 0.32 * T;
+
+  // the jets: born with the light (faint at first, long and knotted near ignition)
+  float len = 0.18 + 0.85 * pr;
+  float jk = 0.15 + 0.85 * pr;
+  light += jetCol * jet(q - float2(0.0, y0), len, 1.0) * 0.55 * jk;
+  light += jetCol * jet(float2(-q.x, -(q.y - y0)), len * 0.85, 2.0) * 0.3 * jk * mix(1.0, T, 0.6);
+
+  // the ember itself, behind the lane: only its glow leaks over the disc's rim
+  float g = 0.008 / (r * r + 0.0016) * exp(-r * 3.5);
+  float halo = exp(-r * 7.0) * 0.3;
+  light += emberCol * I0 * (g + halo) * T;
+  // the faint dusty envelope that holds it all
+  float env = exp(-r * 4.0) * smoothstep(1.2, 0.5, r);
+  if (env > 0.01) { light += dustCol * 0.02 * I0 * env * max(0.6 + fbm(float3(q * 3.0, seed + 19.0), 3), 0.0); }
+
+  light *= exposure * smoothstep(1.28, 0.8, r);
+  float3 lightS = 1.0 - exp(-light * 1.5);               // soft shoulder, as on the sun
+  // the lane hides what is behind it (dust is dark, not transparent)
+  float lane = (1.0 - T) * smoothstep(0.98, 0.6, xd + aa);
+  float veil = clamp(dot(lightS, float3(0.3, 0.5, 0.2)) * 0.9 + env * 0.25, 0.0, 0.9);
+  float3 dark = float3(0.004, 0.003, 0.002);              // the lane is not pure black
+  float3 outLin = lightS + dark * lane * (1.0 - veil);
+  float alpha = clamp(max(lane, veil), 0.0, 1.0);
+  return half4(half3(toSrgb(outLin)), half(alpha));
+}

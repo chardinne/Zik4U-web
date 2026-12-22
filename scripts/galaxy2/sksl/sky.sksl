@@ -1,0 +1,183 @@
+// GALAXIE2 — the deep sky behind a member's system (Skia runtime shader, SkSL), drawn ONCE per
+// profile into an image (never per frame). Seeded by the member: every sky is unique.
+// Stars follow a real luminosity function (many faint, few bright) with a photographic point
+// spread (sharp core + soft wings), colours from temperature, never twinkling. "Void" adds a deep
+// field of distant galaxies; every place keeps a faint dust cirrus so no black is a flat black.
+uniform float2 size;        // image size (px)
+uniform float seed;
+uniform float starDensity;  // 0.5 void … 3 core
+uniform float galaxyDensity;// 0 … 1 (void = 1)
+uniform float cirrus;       // 0 … 1 faint dust glow
+uniform float3 cirrusCol;   // linear
+uniform float warmth;       // 0 neutral … 1 golden (galactic core)
+uniform float exposure;
+uniform shader plate;       // place plate (nebula / core / arm), linear-ish sRGB; black for void
+uniform float plateGain;
+uniform float2 plateSize;
+uniform float2 sunPos;       // the member's sun in this image (px): its glare hides faint stars
+uniform float sunR;          // photosphere radius (px), 0 = none
+uniform shader skyMap;       // GALAXIE2-a: R = dust transmission for the stars behind, G = star density
+uniform float2 mapSize;
+uniform float useMap;        // 0 = void (no map), 1 = the place's map
+uniform float cloudStars;    // 0..1 extra fine layer for star clouds (core, arm)
+
+const float PI = 3.14159265;
+
+float3 aces(float3 x) {
+  float3 a = x * (2.51 * x + 0.03);
+  float3 b = x * (2.43 * x + 0.59) + 0.14;
+  return clamp(a / b, 0.0, 1.0);
+}
+float3 toSrgb(float3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+float3 toLinear(float3 c) { return c * c * (c * 0.305306011 + 0.682171111) + c * 0.012522878; }
+
+float4 hash42(float2 p) {
+  float4 p4 = fract(float4(p.xyxy) * float4(0.1031, 0.1030, 0.0973, 0.1099));
+  p4 += dot(p4, p4.wzxy + 33.33);
+  return fract((p4.xxyz + p4.yzzw) * p4.zywx);
+}
+float hash21(float2 p) {
+  float3 p3 = fract(float3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(float2 p) {
+  float2 i = floor(p); float2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + float2(1, 0)), f.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+}
+float fbm(float2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 6; i++) { s += a * vnoise(p); p = p * 2.02 + 3.1; a *= 0.5; }
+  return s;
+}
+
+float3 starColor(float t) {
+  // t 0 cool red … 1 hot blue; photographic (mild) colours
+  float3 c0 = float3(1.0, 0.62, 0.36);
+  float3 c1 = float3(1.0, 0.82, 0.64);
+  float3 c2 = float3(1.0, 0.95, 0.90);
+  float3 c3 = float3(0.84, 0.90, 1.0);
+  float3 c4 = float3(0.66, 0.77, 1.0);
+  float3 c = t < 0.25 ? mix(c0, c1, t / 0.25) : t < 0.5 ? mix(c1, c2, (t - 0.25) / 0.25)
+           : t < 0.75 ? mix(c2, c3, (t - 0.5) / 0.25) : mix(c3, c4, (t - 0.75) / 0.25);
+  return mix(float3(dot(c, float3(0.33))), c, 0.8);
+}
+
+// point spread: Gaussian core + Moffat wings (beta 2.6), radius in px
+float psf(float d, float sigma, float flux, float wing) {
+  float core = exp(-0.5 * d * d / (sigma * sigma));
+  float a = sigma * 2.2;
+  float mof = pow(1.0 + d * d / (a * a), -2.6);
+  return flux * (core + wing * mof);
+}
+
+// one layer of stars on a grid of cell px; each cell holds at most one star
+float3 starLayer(float2 p, float cell, float prob, float fmin, float alpha, float sigma, float wing, float salt) {
+  float2 g = floor(p / cell);
+  float3 acc = float3(0.0);
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++) {
+    float2 c = g + float2(float(i), float(j));
+    float4 h = hash42(c + salt + seed * 17.0);
+    if (h.w > prob) { continue; }
+    float2 sp = (c + h.xy) * cell;
+    float d = length(p - sp);
+    // Pareto flux (N(>F) ~ F^-alpha), capped
+    float u = max(h.z, 1e-3);
+    float flux = min(fmin * pow(u, -1.0 / alpha), fmin * 400.0);
+    float hot = fract(h.x * 13.7 + h.y * 7.3);
+    hot = mix(pow(hot, 1.6), 0.15 + 0.2 * hot, warmth);
+    float s = sigma * (1.0 + 0.35 * log(1.0 + flux / fmin) * 0.25);
+    acc += starColor(hot) * psf(d, s, flux, wing);
+  }
+  return acc;
+}
+
+// distant galaxies: Sersic-like blobs, some with arms, random orientation and colour
+float3 galaxyLayer(float2 p, float cell, float prob) {
+  float2 g = floor(p / cell);
+  float3 acc = float3(0.0);
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++) {
+    float2 c = g + float2(float(i), float(j));
+    float4 h = hash42(c * 1.37 + seed * 3.1 + 91.0);
+    if (h.w > prob) { continue; }
+    float4 k = hash42(c * 2.11 + 17.0);
+    float2 gp = (c + 0.1 + 0.8 * h.xy) * cell;
+    float2 d = p - gp;
+    float ang = k.x * PI;
+    float2 rd = float2(cos(ang) * d.x + sin(ang) * d.y, -sin(ang) * d.x + cos(ang) * d.y);
+    float ell = mix(0.25, 1.0, k.y);
+    float sz = mix(1.0, 6.5, pow(h.z, 4.0));
+    float re = length(float2(rd.x, rd.y / ell)) / sz;
+    bool spiral = k.z > 0.45;
+    float n = spiral ? 1.0 : 2.5;
+    float bn = 2.0 * n - 0.33;
+    float prof = exp(-bn * (pow(re + 1e-3, 1.0 / n) - 1.0)) * 0.012;
+    if (spiral) {
+      float th = atan(rd.y / ell, rd.x);
+      float arms = 0.55 + 0.45 * cos(2.0 * th - 3.2 * log(re + 0.08));
+      prof *= mix(1.0, arms, smoothstep(0.3, 1.2, re));
+      prof += exp(-re * re * 10.0) * 0.03; // bulge
+    }
+    // never past the 3x3 neighbourhood: no square edges
+    prof *= smoothstep(cell * 1.25, cell * 0.55, length(d));
+    float3 tone = spiral ? mix(float3(0.78, 0.84, 1.0), float3(1.0, 0.9, 0.78), k.w * 0.6)
+                         : mix(float3(1.0, 0.82, 0.6), float3(1.0, 0.72, 0.5), k.w);
+    float fr = fract(h.z * 7.1 + k.w);
+    float bright = mix(0.3, 1.4, fr * fr) * (sz / 3.0);
+    acc += tone * prof * bright;
+  }
+  return acc;
+}
+
+half4 main(float2 xy) {
+  float3 col = float3(0.0);
+  // plate (nebula / core clouds / Milky Way band) — pre-generated, scaled to the image
+  if (plateGain > 0.0) {
+    float2 uv = xy / size * plateSize;
+    col += toLinear(plate.eval(uv).rgb) * plateGain;
+  }
+  // faint dust cirrus lit by the galaxy (no flat black anywhere)
+  float2 cp = xy / size.y * 3.0 + seed;
+  float ci = fbm(cp + 0.6 * float2(fbm(cp * 1.3 + 4.0), fbm(cp * 1.3 - 2.0)));
+  ci = smoothstep(0.35, 0.95, ci);
+  col += cirrusCol * ci * ci * 0.020 * cirrus;
+  col += float3(0.0016, 0.0018, 0.0026);  // sky floor
+  // stars: faint carpet, middle, rare bright
+  float glare = 0.0;
+  if (sunR > 0.0) {
+    float rr = length(xy - sunPos) / sunR;
+    glare = clamp(1.0 / (1.0 + pow(max(rr - 0.8, 0.0) / 1.2, 2.2)), 0.0, 1.0);
+  }
+  float3 sky0 = col;
+  // the place's map: dust hides the stars behind it, star clouds hold more stars
+  float trans = 1.0, dens = 1.0;
+  if (useMap > 0.5) {
+    half4 m = skyMap.eval(xy / size * mapSize);
+    trans = float(m.r);
+    dens = 0.05 + 2.3 * pow(float(m.g), 1.4);
+  }
+  col = float3(0.0);
+  col += starLayer(xy, 7.0, min(0.40 * starDensity * dens, 0.95), mix(0.0030, 0.008, useMap), mix(0.7, 0.9, useMap), 0.55, 0.0, 1.0);
+  col += starLayer(xy, 26.0, min(0.40 * min(starDensity, 2.5) * dens, 0.95), 0.02, 0.8, 0.65, 0.18, 2.0);
+  col += starLayer(xy, 140.0, 0.55, 0.12, 0.85, 0.8, 0.35, 3.0);
+  if (cloudStars > 0.0) {
+    float cd = clamp(float(useMap > 0.5) * (dens - 0.25) * 0.75, 0.0, 0.95) * cloudStars;
+    col += starLayer(xy, 3.4, cd, 0.022, 1.3, 0.48, 0.0, 4.0);
+    col += starLayer(xy, 5.5, cd * 0.8, 0.03, 1.1, 0.52, 0.0, 5.0);
+  }
+  if (galaxyDensity > 0.0) {
+    col += galaxyLayer(xy, 46.0, 0.30 * galaxyDensity);
+  }
+  col *= trans;
+  col = sky0 * (1.0 - 0.35 * glare) + col * (1.0 - 0.97 * glare);
+  float3 outc = toSrgb(aces(col * exposure));
+  // blue-noise-ish dither, against banding on the phone
+  float dn = (hash21(xy) + hash21(xy + 0.37) - 1.0) / 255.0;
+  return half4(half3(outc + dn), 1.0);
+}

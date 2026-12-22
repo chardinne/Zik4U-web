@@ -77,6 +77,7 @@ export function buildSharedSky(input: SharedSkyInput): SharedSky | null {
       tracks: toFounderTracks(input.tracks),
       listens,
       artists,
+      stars: [],
       lastClean: null,
       fetchedAt: new Date().toISOString(),
     },

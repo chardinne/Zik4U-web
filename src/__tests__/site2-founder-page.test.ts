@@ -42,8 +42,8 @@ describe('SITE2 — the page', () => {
     expect(page).not.toMatch(/apps\.apple\.com|play\.google\.com|Download on the|Get it on/);
     expect(read('src/components/profile/SharedFullCard.tsx')).toContain('<ListenButton');
   });
-  it('is linked from the home LIVE PROFILE band and listed in the sitemap', () => {
-    expect(read('src/components/home/HomeHero.tsx')).toContain('href="/bertrand"');
+  it('is linked from the founder scene of the home page and listed in the sitemap', () => {
+    expect(read('src/components/home/HomeFilm.tsx')).toContain('href="/bertrand"');
     expect(read('src/app/sitemap.ts')).toContain('`${BASE_URL}/bertrand`');
   });
 });

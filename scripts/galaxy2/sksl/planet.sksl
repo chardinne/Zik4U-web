@@ -1,0 +1,247 @@
+// GALAXIE2 — a photographic planet, ray-traced on a true sphere (Skia runtime shader, SkSL).
+// View space: x right, y up, z toward the viewer. Drawn over the planet's box; outside the disc
+// only the atmosphere and the ring contribute. Output is premultiplied: the disc is opaque,
+// the glow is additive (alpha 0), the ring is translucent.
+uniform shader albedoTex;   // equirectangular albedo (sRGB authored), tile-repeat in x
+uniform shader auxTex;      // R height, G mask (ocean specular / lava glow), B clouds
+uniform shader ringTex;     // radial ring profile: rgb colour, a optical depth (1 px high)
+uniform float2 texSize;     // albedo/aux size in px
+uniform float ringW;        // ring profile width in px (0 = no ring)
+
+uniform float2 center;      // planet centre (px)
+uniform float radius;       // planet radius (px)
+uniform float3 lightDir;    // unit vector planet → sun, view space
+uniform float3 sunColor;    // linear light colour × intensity
+uniform float3 ambient;     // faint sky light on the night side (linear)
+uniform float spin;         // rotation angle (rad)
+uniform float cloudSpin;    // extra rotation of the cloud deck (rad)
+uniform float tiltRoll;     // pole lean in the image plane (rad)
+uniform float tiltPitch;    // pole lean toward the viewer (rad)
+uniform float family;       // 0 gas, 1 ice, 2 desert, 3 ocean, 4 lava, 5 icy, 6 moon, 7 haze
+uniform float3 tint;        // mood colour (linear), normalised
+uniform float tintAmount;   // 0..1
+uniform float3 atmoColor;   // linear Rayleigh-ish colour
+uniform float atmo;         // atmosphere strength (0 airless)
+uniform float atmoHeight;   // shell height in radii
+uniform float breath;       // BPM breath of the halo (0.7..1.3)
+uniform float exposure;
+uniform float3 ringN;       // ring plane normal (view space, unit)
+uniform float ringIn;       // inner radius (planet radii)
+uniform float ringOut;      // outer radius (planet radii)
+
+const float PI = 3.14159265;
+
+float3 toLinear(float3 c) { return c * c * (c * 0.305306011 + 0.682171111) + c * 0.012522878; }
+
+float3 aces(float3 x) {
+  float3 a = x * (2.51 * x + 0.03);
+  float3 b = x * (2.43 * x + 0.59) + 0.14;
+  return clamp(a / b, 0.0, 1.0);
+}
+
+float3 toSrgb(float3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+float3x3 orient() {
+  float cr = cos(tiltRoll), sr = sin(tiltRoll), cp = cos(tiltPitch), sp = sin(tiltPitch);
+  float3x3 rz = float3x3(cr, sr, 0.0, -sr, cr, 0.0, 0.0, 0.0, 1.0);
+  float3x3 rx = float3x3(1.0, 0.0, 0.0, 0.0, cp, sp, 0.0, -sp, cp);
+  return rz * rx;
+}
+
+float2 lonlat(float3 b) {
+  return float2(atan(b.z, b.x), asin(clamp(b.y, -1.0, 1.0)));
+}
+
+float2 uvOf(float2 ll, float shift) {
+  float u = fract((ll.x + shift) / (2.0 * PI) + 0.5) * texSize.x;
+  float v = (0.5 - ll.y / PI) * texSize.y;
+  return float2(u, clamp(v, 0.5, texSize.y - 0.5));
+}
+
+// Henyey-Greenstein phase function
+float hg(float c, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
+}
+
+float4 ringSample(float rho) {
+  if (ringW < 1.0 || rho < ringIn || rho > ringOut) { return float4(0.0); }
+  float u = (rho - ringIn) / (ringOut - ringIn) * ringW;
+  // footprint of one screen pixel across the ring (px of the profile), low-passed
+  float fp = clamp(ringW / ((ringOut - ringIn) * radius) * 1.2, 0.5, 24.0);
+  float4 a = ringTex.eval(float2(u - fp, 0.5));
+  float4 b = ringTex.eval(float2(u, 0.5));
+  float4 c = ringTex.eval(float2(u + fp, 0.5));
+  return (a + 2.0 * b + c) * 0.25;
+}
+
+// opacity of the ring where the ray from p toward the sun crosses the ring plane
+float ringShadow(float3 p) {
+  if (ringW < 1.0) { return 1.0; }
+  float dn = dot(ringN, lightDir);
+  if (abs(dn) < 1e-4) { return 1.0; }
+  float t = -dot(ringN, p) / dn;
+  if (t <= 0.0) { return 1.0; }
+  float rho = length(p + t * lightDir);
+  float4 r = ringSample(rho);
+  return 1.0 - 0.9 * r.a;
+}
+
+half4 main(float2 xy) {
+  float2 q = (xy - center) / radius;
+  q.y = -q.y;
+  float d2 = dot(q, q);
+  float3 V = float3(0.0, 0.0, 1.0);
+  float3 L = lightDir;
+  float3 col = float3(0.0);
+  float alpha = 0.0;
+  float3 glow = float3(0.0);
+  float zFront = -1e9;
+  float fam = family;
+  bool airless = (fam > 3.5 && fam < 4.5) || (fam > 4.5 && fam < 6.5) || (fam > 1.5 && fam < 2.5);
+
+  // ── the planet body ──────────────────────────────────────────────────────────────────────
+  if (d2 <= 1.0) {
+    float z = sqrt(1.0 - d2);
+    zFront = z;
+    float3 n = float3(q, z);
+    float3x3 O = orient();
+    float3 nb = n * O;                 // view → body (transpose)
+    float cs = cos(spin), sn = sin(spin);
+    float3 b = float3(cs * nb.x - sn * nb.z, nb.y, sn * nb.x + cs * nb.z);
+    float2 ll = lonlat(b);
+    float2 uv = uvOf(ll, 0.0);
+    float3 alb = toLinear(albedoTex.eval(uv).rgb);
+    float4 aux = auxTex.eval(uv);
+    // mood tint, luminance kept (D57: natural tones tinted by the mood)
+    float lum = dot(alb, float3(0.2126, 0.7152, 0.0722));
+    float3 tinted = tint * lum / max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 1e-3);
+    alb = mix(alb, tinted, tintAmount * (1.0 - 0.6 * smoothstep(0.25, 0.6, lum)));
+
+    // relief: height gradient → bent normal (rocky worlds only)
+    float bump = (airless || (fam > 2.5 && fam < 3.5)) ? 1.0 : 0.0;
+    float3 nn = n;
+    if (bump > 0.0) {
+      float dstep = texSize.x / 2048.0 * 1.5;
+      float hE = auxTex.eval(uv + float2(dstep, 0.0)).r - auxTex.eval(uv - float2(dstep, 0.0)).r;
+      float hN = auxTex.eval(uv - float2(0.0, dstep)).r - auxTex.eval(uv + float2(0.0, dstep)).r;
+      float k = 1.6 * clamp(radius / 120.0, 0.35, 1.0);
+      float lo = ll.x, la = ll.y;
+      float3 east = float3(-sin(lo), 0.0, cos(lo));
+      float3 north = float3(-sin(la) * cos(lo), cos(la), -sin(la) * sin(lo));
+      float3 bb = normalize(b - k * (hE * east + hN * north));
+      // body → view: undo spin then orientation
+      float3 vb = float3(cs * bb.x + sn * bb.z, bb.y, -sn * bb.x + cs * bb.z);
+      nn = normalize(O * vb);
+    }
+
+    float mu0 = dot(nn, L);
+    float mu0g = dot(n, L);
+    float mu = z;
+    float diff;
+    if (airless) {
+      // Lommel-Seeliger blended with Lambert: airless bodies stay bright to the limb
+      float ls = max(mu0, 0.0) / (max(mu0, 0.0) + max(mu, 0.05)) * 2.0;
+      diff = mix(max(mu0, 0.0), ls * 0.55, 0.65);
+      diff *= smoothstep(-0.02, 0.04, mu0g);
+    } else {
+      // soft terminator under an atmosphere, gentle limb darkening for gas worlds
+      float w = 0.10 * atmo + 0.02;
+      diff = clamp((mu0 + w) / (1.0 + w), 0.0, 1.0);
+      diff = diff * diff * (3.0 - 2.0 * diff) * 0.85 + 0.15 * max(mu0, 0.0);
+      if (fam < 1.5 || fam > 6.5) { diff *= pow(max(mu, 0.0), 0.18); }
+    }
+
+    // shadow cast by the ring on the planet
+    float rs = ringShadow(n * 1.0);
+    float3 light = sunColor * diff * rs;
+
+    // twilight reddening at the terminator (atmosphere only)
+    float twx = (mu0g - 0.03) / 0.10;
+    float tw = exp(-twx * twx) * atmo;
+    light *= mix(float3(1.0), float3(1.25, 0.62, 0.35), clamp(tw, 0.0, 0.85));
+
+    float3 surf = alb * (light + ambient);
+
+    // ocean: specular glint + clouds
+    if (fam > 2.5 && fam < 3.5) {
+      float3 H = normalize(L + V);
+      float nh = max(dot(n, H), 0.0);
+      float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+      float glint = (pow(nh, 180.0) * 3.0 + pow(nh, 18.0) * 0.08) * aux.g * (0.4 + fres);
+      surf += sunColor * glint * step(0.0, mu0g) * rs;
+      float2 uvc = uvOf(ll, cloudSpin);
+      float cl = auxTex.eval(uvc).b;
+      float clLit = smoothstep(-0.08, 0.25, mu0g) * (0.35 + 0.65 * max(mu0g, 0.0));
+      float3 cloudCol = float3(0.92) * (sunColor * clLit * rs + ambient);
+      surf = mix(surf, cloudCol, cl * 0.92);
+    }
+    // lava: cracks glow on their own, brighter on the night side
+    if (fam > 3.5 && fam < 4.5) {
+      float g = aux.g;
+      surf += float3(1.0, 0.32, 0.06) * g * g * 0.9 * (1.0 - 0.6 * smoothstep(0.0, 0.5, mu0g));
+    }
+
+    // atmosphere seen against the disc: limb haze, lit side + forward scattering
+    if (atmo > 0.0) {
+      float lim = pow(1.0 - mu, 2.2);
+      float lit = smoothstep(-0.35, 0.45, mu0g);
+      float fwd = hg(dot(-L, V), 0.62) * 4.0;
+      float3 haze = atmoColor * sunColor * lim * (lit * 0.55 + fwd * smoothstep(-0.6, 0.1, mu0g) * 0.35) * atmo;
+      surf = surf * (1.0 - 0.35 * lim * atmo) + haze * breath;
+    }
+    col = surf;
+    alpha = 1.0;
+  }
+
+  // ── atmosphere outside the disc: a thin lit limb, brighter when backlit ─────────────────
+  float r = sqrt(d2);
+  if (atmo > 0.0 && r > 1.0) {
+    float h = (r - 1.0) / atmoHeight;
+    float3 nr = float3(q / r, 0.0);
+    float lit = smoothstep(-0.35, 0.7, dot(nr, L));
+    float fwd = hg(dot(-L, V), 0.72) * 3.0;
+    float shell = exp(-h * 2.6) * (1.0 - smoothstep(1.5, 3.0, h));
+    glow += atmoColor * sunColor * shell * (lit * 0.30 + fwd * 0.45) * atmo * breath;
+    // faint breathing haze (the breathing of PLANET1), kept discreet
+    float halo = exp(-(r - 1.0) * 7.0) * 0.012 * atmo * breath;
+    glow += atmoColor * sunColor * halo * (0.3 + lit);
+  }
+
+  // ── ring ────────────────────────────────────────────────────────────────────────────────
+  if (ringW >= 1.0 && abs(ringN.z) > 1e-3) {
+    float zr = -(ringN.x * q.x + ringN.y * q.y) / ringN.z;
+    float3 P = float3(q, zr);
+    float rho = length(P);
+    float4 rg = ringSample(rho);
+    if (rg.a > 0.001) {
+      bool front = zr > zFront;
+      bool hidden = (d2 <= 1.0) && !front;
+      if (!hidden) {
+        // planet shadow on the ring
+        float pl = dot(P, L);
+        float3 perp = P - pl * L;
+        float sh = 1.0;
+        if (pl < 0.0) { sh = mix(0.12, 1.0, smoothstep(0.93, 1.07, length(perp))); }
+        float sideL = dot(ringN, L), sideV = dot(ringN, V);
+        float refl = (sideL * sideV > 0.0) ? pow(abs(sideL), 0.5) : 0.0;
+        float trans = (sideL * sideV <= 0.0) ? (1.0 - rg.a) * 2.2 * hg(dot(-L, V), 0.5) * 6.0 : 0.0;
+        float3 rl = toLinear(rg.rgb);
+        float rlum = dot(rl, float3(0.2126, 0.7152, 0.0722));
+        rl = mix(rl, tint * rlum / max(dot(tint, float3(0.2126, 0.7152, 0.0722)), 1e-3), tintAmount * 0.3);
+        float band = 0.75 + 0.5 * smoothstep(0.15, 0.9, rg.a);
+        float3 rc = rl * sunColor * (refl * 0.75 * band + trans + 0.02) * sh + rl * ambient;
+        float a = min(rg.a * 1.05, 0.97);
+        col = rc * a + col * (1.0 - a);
+        alpha = a + alpha * (1.0 - a);
+      }
+    }
+  }
+
+  float3 outc = toSrgb(aces((col + glow) * exposure));
+  // premultiplied: glow outside the disc is additive (alpha 0)
+  return half4(half3(outc), half(alpha));
+}
