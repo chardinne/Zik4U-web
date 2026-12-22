@@ -13,9 +13,12 @@
 // (/card/<user>?k=…). `visitor` set: drawn for someone else (D491), so no live line, no "mostly
 // around <hour>" on the planet card (rhythm figures stay the owner's), its own screen-reader
 // label (Wb6), and the sun alone when no title is on repeat this week.
+//
+// SITE3 lot b (D561 = A, 22/12/2026) — drawn by the app's shaders (ShaderSky). The drawing of SITE1
+// (LiveSky, still pictures and CSS) stays for a browser without WebGL 2.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { FounderGalaxy } from '@/lib/founderGalaxy';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { FounderGalaxy, FounderTrack } from '@/lib/founderGalaxy';
 import { LIVE_WINDOW_MS } from '@/lib/founderGalaxy';
 import { HOME_TEXTS, homeListenLinks, lastHeardLabel, playsLine } from '@/lib/homeTexts';
 import { ARCHETYPE_VISUAL_PROFILE, DEFAULT_ARCHETYPE_PROFILE } from '@/lib/galaxy/audioMood';
@@ -33,6 +36,7 @@ import {
   planetTilt,
 } from '@/lib/galaxy/planetLook';
 import { orbitAdvance, orbitLook, sameOrbitLook, ORBIT_TICK_MS, type OrbitLook } from '@/lib/galaxy/planetOrbit';
+import { startFilm, type Film } from '@/lib/galaxy2/film';
 import { buildSphere, planetAt, planetUnder, type Planet, type Sphere } from '@/lib/galaxy/sphereGeometry';
 import {
   COSMIC_DITHER_OPACITY,
@@ -80,6 +84,8 @@ export interface SkyVisitor {
 export function FounderSky({ galaxy, visitor }: { galaxy: FounderGalaxy | null; visitor?: SkyVisitor }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [flat, setFlat] = useState(false);
+  const goFlat = useCallback(() => setFlat(true), []);
   const now = useNow();
 
   useEffect(() => {
@@ -102,7 +108,9 @@ export function FounderSky({ galaxy, visitor }: { galaxy: FounderGalaxy | null; 
   }
   return (
     <div ref={boxRef} className={box} data-testid="founder-sky">
-      {width > 0 && <LiveSky galaxy={galaxy} width={width} now={now} visitor={visitor} />}
+      {width > 0 && (flat
+        ? <LiveSky galaxy={galaxy} width={width} now={now} visitor={visitor} />
+        : <ShaderSky galaxy={galaxy} now={now} visitor={visitor} onFlat={goFlat} />)}
     </div>
   );
 }
@@ -213,7 +221,6 @@ function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width
   };
 
   const track = selected === null ? null : galaxy.tracks[selected];
-  const live = galaxy.lastClean && now !== null ? now - new Date(galaxy.lastClean.playedAt).getTime() < LIVE_WINDOW_MS : false;
 
   const skyW = width + HOLO_SKY * 2;
   const glowR = sphere.haloR * look.glowScale;
@@ -225,7 +232,7 @@ function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width
       ref={rootEl}
       className={styles.skyLive}
       role="img"
-      aria-label={visitor ? visitor.label : `${HOME_TEXTS.fallbackCaption} ${galaxy.tracks.length} songs on repeat this week.`}
+      aria-label={skyLabel(galaxy, visitor)}
       onPointerDown={() => { held.current = true; }}
       onPointerUp={(e) => { held.current = false; pick(e); }}
       onPointerCancel={() => { held.current = false; }}
@@ -307,6 +314,16 @@ function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width
         </svg>
       </div>
 
+      <SkyOverlay galaxy={galaxy} track={track} now={now} visitor={visitor} onClose={() => setSelected(null)} />
+    </div>
+  );
+}
+
+/** What is written over the galaxy, whatever draws it: the live line, and the card of a touched planet. */
+function SkyOverlay({ galaxy, track, now, visitor, onClose }: { galaxy: FounderGalaxy; track: FounderTrack | null; now: number | null; visitor?: SkyVisitor; onClose: () => void }) {
+  const live = galaxy.lastClean && now !== null ? now - new Date(galaxy.lastClean.playedAt).getTime() < LIVE_WINDOW_MS : false;
+  return (
+    <>
       {/* live line (D177 = B): cleaned titles only */}
       {!visitor && galaxy.lastClean && now !== null && (
         <div className={`${styles.live} ${live ? '' : styles.liveOff}`} data-testid="founder-live">
@@ -329,7 +346,7 @@ function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width
           onPointerUp={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
         >
-          <button type="button" className={styles.cardClose} aria-label={HOME_TEXTS.closeCard} onClick={() => setSelected(null)}>×</button>
+          <button type="button" className={styles.cardClose} aria-label={HOME_TEXTS.closeCard} onClick={onClose}>×</button>
           <div className={styles.cardLine}><b>{track.title}</b><span> · {track.artist}</span></div>
           <em>{playsLine(track.playCount, visitor ? null : track.peakLocalHour)}</em>
           <div className={styles.listen} data-testid="planet-listen">
@@ -340,9 +357,58 @@ function LiveSky({ galaxy, width, now, visitor }: { galaxy: FounderGalaxy; width
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * SITE3 lot b — the galaxy drawn by the app's own shaders (lib/galaxy2/film.ts, as on the home page).
+ * Same gestures as before: a tap on a planet opens its card, a tap in the void closes it, the orbit
+ * holds while a finger is down. No WebGL 2, or a lost context: `onFlat`, and the drawing above takes over.
+ */
+function ShaderSky({ galaxy, now, visitor, onFlat }: { galaxy: FounderGalaxy; now: number | null; visitor?: SkyVisitor; onFlat: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const film = useRef<Film | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+
+  useEffect(() => {
+    const screen = canvas.current;
+    if (!screen) return;
+    screen.addEventListener('webglcontextlost', onFlat);
+    film.current = startFilm(galaxy, { canvas: screen, sections: [], anchors: [], tiles: [] });
+    if (!film.current) requestAnimationFrame(onFlat);
+    return () => {
+      screen.removeEventListener('webglcontextlost', onFlat);
+      film.current?.destroy();
+      film.current = null;
+    };
+  }, [galaxy, onFlat]);
+
+  const hold = (on: boolean) => film.current?.hold(on);
+  const touch = (e: React.PointerEvent) => {
+    hold(false);
+    const r = canvas.current?.getBoundingClientRect();
+    if (r) setSelected(film.current?.planetUnder(e.clientX - r.left, e.clientY - r.top)?.index ?? null);
+  };
+  return (
+    <div className={styles.skyLive} data-testid="shader-sky">
+      <canvas
+        ref={canvas}
+        className={styles.skyCanvas}
+        role="img"
+        aria-label={skyLabel(galaxy, visitor)}
+        onPointerDown={() => hold(true)}
+        onPointerUp={touch}
+        onPointerCancel={() => hold(false)}
+        onPointerLeave={() => hold(false)}
+      />
+      <SkyOverlay galaxy={galaxy} track={selected === null ? null : galaxy.tracks[selected] ?? null} now={now} visitor={visitor} onClose={() => setSelected(null)} />
     </div>
   );
 }
+
+const skyLabel = (galaxy: FounderGalaxy, visitor?: SkyVisitor) =>
+  (visitor ? visitor.label : `${HOME_TEXTS.fallbackCaption} ${galaxy.tracks.length} songs on repeat this week.`);
 
 function PlanetView({
   uid, p, sphere, phase, ringLight, star, selected, burst, wrapRef, lightRef, sheenRef,

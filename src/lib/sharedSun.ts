@@ -2,6 +2,7 @@ import { seedFromUserId, toFounderTracks, type FounderGalaxy } from '@/lib/found
 import { ARCHETYPE_LABELS } from '@/lib/cosmicCard';
 import { galaxyPlace } from '@/lib/galaxy/galaxyPlace';
 import { parseSunSignature } from '@/lib/galaxy/sunSignature';
+import { starSpots } from '@/lib/galaxy2/filmLook';
 import {
   buildSunReading,
   formatListens,
@@ -47,6 +48,8 @@ export interface SharedSkyInput {
   /** profiles.total_scrobbles / unique_artists_count. */
   counts: { listens: unknown; artists: unknown } | null;
   archetype: string | null;
+  /** SITE3 lot b — get_galaxy_memory: one star per artist, placed here (no artist's code leaves the server). */
+  memory?: unknown;
 }
 
 const count = (v: unknown): number | null => {
@@ -77,7 +80,7 @@ export function buildSharedSky(input: SharedSkyInput): SharedSky | null {
       tracks: toFounderTracks(input.tracks),
       listens,
       artists,
-      stars: [],
+      stars: starSpots(input.memory),
       lastClean: null,
       fetchedAt: new Date().toISOString(),
     },

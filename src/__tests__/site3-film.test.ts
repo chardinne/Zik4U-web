@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { FILM_TEXTS as T, loopLine } from '@/lib/filmTexts';
+import { buildSharedSky } from '@/lib/sharedSun';
 import * as SHADERS from '@/lib/galaxy2/shaders';
 import { LAYER_FS } from '@/lib/galaxy2/glsl';
 import { MOBILE_KEYS, WIDE_KEYS, cameraAt, linearOf, starSpots } from '@/lib/galaxy2/filmLook';
@@ -100,7 +101,7 @@ describe('SITE3 — the page', () => {
   const film = read('src/lib/galaxy2/film.ts'), page = read('src/components/home/HomeFilm.tsx');
   it('stands still for "reduce motion", leaves the screen in peace, lightens on a weak phone', () => {
     expect(film).toContain("matchMedia('(prefers-reduced-motion: reduce)')");
-    expect(film).toContain('if (!reduced) clock +=');
+    expect(film).toContain('if (!reduced && !held) clock +=');
     expect(film).toContain('getBoundingClientRect().bottom < 0');
     expect(film).toContain('SLOW_FRAME_MS');
   });
@@ -118,5 +119,27 @@ describe('SITE3 — the page', () => {
   it('shows a song only when its planet is touched, with links to listen (D180)', () => {
     expect(page).toContain('homeListenLinks(song.artist, song.title)');
     expect(page).toContain('target="_blank" rel="noopener noreferrer"');
+  });
+});
+
+describe('SITE3 lot b — the same galaxy wherever the site draws one', () => {
+  const sky = read('src/components/home/FounderSky.tsx');
+  it('is drawn by the app shaders first, by the still pictures without WebGL 2', () => {
+    expect(sky).toContain('startFilm(galaxy, { canvas: screen, sections: [], anchors: [], tiles: [] })');
+    expect(sky).toContain('if (!film.current) requestAnimationFrame(onFlat);');
+    expect(sky).toContain("screen.addEventListener('webglcontextlost', onFlat);");
+    expect(sky.indexOf('? <LiveSky ')).toBeLessThan(sky.indexOf(': <ShaderSky '));
+  });
+  it('a shared link has its artists stars, an invitation keeps the sun alone (D511 = A)', () => {
+    const base = {
+      userId: '00000000-0000-4000-8000-000000000001', username: 'ana', tracks: [], counts: { listens: 40, artists: 2 }, archetype: null,
+      signature: { v: 1, listens: 40, hue_shift: 0, activity: 1, variety: 0.2, live: false },
+    };
+    const memory = { v: 1, stars: [['0123456789', 3], ['abcdef0123', 1]], traces: [] };
+    expect(buildSharedSky({ ...base, memory })?.galaxy.stars).toEqual(starSpots(memory));
+    expect(starSpots(memory)).toHaveLength(2);
+    expect(buildSharedSky(base)?.galaxy.stars).toEqual([]);
+    expect(JSON.stringify(buildSharedSky({ ...base, memory }))).not.toContain('abcdef0123');
+    expect(read('src/lib/sunInvite.ts')).not.toContain('get_galaxy_memory');
   });
 });

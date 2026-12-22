@@ -27,9 +27,10 @@
 
 .hero { position: relative; }
 .sky { position: relative; margin: 0 -20px; aspect-ratio: 1 / 0.92; overflow: hidden; background: #05050F; touch-action: pan-y; }
-.sky::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 22%; background: linear-gradient(transparent, var(--night)); pointer-events: none; z-index: 1; }
+.sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--night), transparent 14%, transparent 80%, var(--night)); pointer-events: none; z-index: 1; }
 .skyFallback { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
 .skyLive { position: absolute; inset: 0; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.skyCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 
 .breathe { animation-name: breathe; animation-iteration-count: infinite; animation-timing-function: ease-in-out; animation-direction: alternate; opacity: var(--o-hi); }
 @keyframes breathe { from { opacity: var(--o-lo); } to { opacity: var(--o-hi); } }
@@ -93,7 +94,7 @@
 
 @media (min-width: 900px) {
   .hero { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; padding: 24px 0; }
-  .sky { order: 2; margin: 0; border-radius: 28px; aspect-ratio: 1 / 1.02; }
+  .sky { margin: 0; border-radius: 28px; aspect-ratio: 1 / 1.02; }
   .sky::after { display: none; }
   .title { font-size: 78px; }
   .sub { font-size: 18px; }
