@@ -58,6 +58,8 @@ export const MOBILE_KEYS: readonly CameraKey[] = [
   { x: 0.5, y: 0.29, s: 0.47, arc: 1.4, focus: 0, alt: 0 },
   { x: 0.5, y: 0.25, s: 0.47, arc: 1.4, focus: 0, alt: 1 },
 ];
+/** The galaxy alone in its box (SITE3 lot b): whole, a little above the middle. */
+export const PORTRAIT_KEY: CameraKey = { x: 0.5, y: 0.49, s: 0.5, arc: 1.4, focus: 0, alt: 0 };
 /** The view for the sections' tops on the screen (px): at rest on a key, eased between two. */
 export function cameraAt(keys: readonly CameraKey[], tops: readonly number[]): CameraKey {
   let i = 0;

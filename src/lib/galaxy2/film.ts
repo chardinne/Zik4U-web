@@ -4,6 +4,8 @@
 // Placement rules = the app's (buildSphere, planetLook, starSpots); colours in linear light.
 // Weak phones: light sun surface first, then fewer pixels. "Reduce motion": the clock stands still,
 // only the visitor's own scroll moves the scene.
+// SITE3 lot b: without sections, the same engine draws the galaxy alone in its own box (the founder's
+// page, a shared link, an invitation): one fixed view, no layer, no word to fade.
 
 import type { FounderGalaxy } from '@/lib/founderGalaxy';
 import { ARCHETYPE_VISUAL_PROFILE, DEFAULT_ARCHETYPE_PROFILE } from '@/lib/galaxy/audioMood';
@@ -14,7 +16,7 @@ import { buildSphere } from '@/lib/galaxy/sphereGeometry';
 import { sunLook } from '@/lib/galaxy/sunSignature';
 import { PLANET_GLSL, PROTOSTAR_GLSL, SKY_GLSL, SUN_GLSL } from './shaders';
 import { BLIT_FS, LAYER_FS, POINTS_FS, POINTS_VS, QUAD_VS, RIPPLES } from './glsl';
-import { FAMILY_ATMOSPHERE, MOBILE_KEYS, SKY_PRESETS, WIDE_KEYS, WIDE_MIN, cameraAt, clamp, ease, linearOf, mix, normalized, type CameraKey } from './filmLook';
+import { FAMILY_ATMOSPHERE, MOBILE_KEYS, PORTRAIT_KEY, SKY_PRESETS, WIDE_KEYS, WIDE_MIN, cameraAt, clamp, ease, linearOf, mix, normalized, type CameraKey } from './filmLook';
 
 type Uniforms = Record<string, number | readonly number[]>;
 interface Program { p: WebGLProgram; u: Record<string, { at: WebGLUniformLocation | null; type: number }> }
@@ -22,7 +24,7 @@ interface Tex { t: WebGLTexture; w: number; h: number }
 
 export interface FilmElements {
   canvas: HTMLCanvasElement;
-  /** The sections, in order: one camera key each. */
+  /** The sections, in order: one camera key each. None = the galaxy alone, in its box. */
   sections: HTMLElement[];
   /** What the layer sits above, on a phone, in the first three sections. */
   anchors: HTMLElement[];
@@ -30,7 +32,9 @@ export interface FilmElements {
   tiles: HTMLElement[];
 }
 export interface Film {
-  /** The planet drawn under a point of the screen (CSS px): its track index and its box, or null. */
+  /** A finger is down: the planets wait. */
+  hold(on: boolean): void;
+  /** The planet drawn under a point of the canvas (screen px from its corner): its track index and its box, or null. */
   planetUnder(x: number, y: number): { index: number; x: number; y: number; r: number } | null;
   /** Draws one still frame (tests and planches). */
   still(seconds: number): Promise<void>;
@@ -49,6 +53,7 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
   if (!ctx) return null;
   const gl: WebGL2RenderingContext = ctx;
   const sticks = sections.map((s) => s.firstElementChild as HTMLElement);
+  const alone = sections.length === 0;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ── the member's galaxy, in units of half its side ──
@@ -193,8 +198,10 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
 
   // ── the camera ──
   const isWide = () => window.innerWidth >= WIDE_MIN;
+  const shortSide = () => (alone ? Math.min(W, H) : Math.min(W, H * (isWide() ? 1 : 0.62)));
   function camera(): CameraKey {
-    const wide = isWide(), short = Math.min(W, H * (wide ? 1 : 0.62));
+    if (alone) return PORTRAIT_KEY;
+    const wide = isWide(), short = shortSide();
     const keys = (wide ? WIDE_KEYS : MOBILE_KEYS).map((k) => ({ ...k }));
     if (!wide) {
       // on a phone the layer sits just above the words it explains, whatever the height of the screen
@@ -237,7 +244,7 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
   function draw(t: number) {
     if (W === 0) return;
     fadeWords();
-    const cam = camera(), short = Math.min(W, H * (isWide() ? 1 : 0.62));
+    const cam = camera(), short = shortSide();
     const own = 1 - ease(cam.alt * 2), spark = ease(cam.alt * 2 - 1);
     const half = cam.s * short * mix(0.02, 1, own), orbitR = half * sphere.orbitR, turn = (2 * Math.PI * t * 1000) / ORBIT_PERIOD_MS;
     let cx = cam.x * W, cy = cam.y * H;
@@ -248,7 +255,7 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
     makeSky('own');
     gl.viewport(0, 0, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0.004, 0.004, 0.009, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-    const travel = clamp(-sections[0].getBoundingClientRect().top / Math.max(1, sections.length * cssH * 1.28));
+    const travel = alone ? 0.4 : clamp(-sections[0].getBoundingClientRect().top / Math.max(1, sections.length * cssH * 1.28));
     const blit = (k: 'own' | 'yours', gain: number) => {
       const s = skies[k];
       if (!s) return;
@@ -357,12 +364,18 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
   // ── the loop ──
   let raf = 0, last: number | null = null, clock = 12, frames = 0, spent = 0, manual = false;
   const end = sections[sections.length - 1];
+  let held = false;
+  const offScreen = () => {
+    if (!alone) return end.getBoundingClientRect().bottom < 0;
+    const r = canvas.getBoundingClientRect();
+    return r.bottom < 0 || r.top > window.innerHeight;
+  };
   function loop(now: number) {
     raf = requestAnimationFrame(loop);
-    if (manual || end.getBoundingClientRect().bottom < 0) { last = null; return; } // the film has left the screen
+    if (manual || offScreen()) { last = null; return; }
     const dt = last === null ? 16 : now - last;
     last = now;
-    if (!reduced) clock += Math.min(dt, 100) / 1000;
+    if (!reduced && !held) clock += Math.min(dt, 100) / 1000;
     tiltX += (aimX - tiltX) * 0.06; tiltY += (aimY - tiltY) * 0.06;
     draw(clock);
     if (dt < 250) { frames++; spent += dt; }
@@ -381,6 +394,7 @@ export function startFilm(g: FounderGalaxy, el: FilmElements): Film | null {
   raf = requestAnimationFrame(loop);
 
   return {
+    hold(on) { held = on; },
     planetUnder(x, y) {
       for (let i = hits.length - 1; i >= 0; i--) if (Math.hypot(hits[i].x - x, hits[i].y - y) < hits[i].r) return hits[i];
       return null;

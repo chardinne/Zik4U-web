@@ -232,11 +232,12 @@ async function loadCard(sc: ReturnType<typeof createServiceClient>, user: UserRo
  *  profile's own counters. Any error = no sky: the card shows as before. */
 async function loadSky(sc: ReturnType<typeof createServiceClient>, user: UserRow & { username: string }): Promise<SharedSky | null> {
   try {
-    const [sunRes, tracksRes, countsRes, archetypeRes] = await Promise.all([
+    const [sunRes, tracksRes, countsRes, archetypeRes, memoryRes] = await Promise.all([
       sc.rpc('get_sun_signature', { p_user_id: user.id }),
       sc.rpc('get_user_defining_tracks', { p_user_id: user.id }),
       sc.from('profiles').select('total_scrobbles, unique_artists_count').eq('user_id', user.id).maybeSingle(),
       sc.from('listener_archetypes').select('archetype').eq('user_id', user.id).maybeSingle(),
+      sc.rpc('get_galaxy_memory', { p_user_id: user.id }),
     ]);
     if (sunRes.error || countsRes.error) return null;
     const counts = countsRes.data as { total_scrobbles: unknown; unique_artists_count: unknown } | null;
@@ -247,6 +248,7 @@ async function loadSky(sc: ReturnType<typeof createServiceClient>, user: UserRow
       tracks: tracksRes.error ? [] : tracksRes.data,
       counts: counts ? { listens: counts.total_scrobbles, artists: counts.unique_artists_count } : null,
       archetype: (archetypeRes.data as { archetype: string | null } | null)?.archetype ?? null,
+      memory: memoryRes.error ? null : memoryRes.data,
     });
   } catch {
     return null;

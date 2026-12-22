@@ -90,7 +90,8 @@ describe('SOLEIL1-b2 — where it is read and drawn (WEB-PRIV1, SHARE-KEY1)', ()
     const sky = read('src/components/home/FounderSky.tsx');
     expect(sky).toContain('{!visitor && galaxy.lastClean && now !== null && (');
     expect(sky).toContain('playsLine(track.playCount, visitor ? null : track.peakLocalHour)');
-    expect(sky).toContain('aria-label={visitor ? visitor.label :');
+    expect(sky.split('aria-label={skyLabel(galaxy, visitor)}').length - 1).toBe(2);
+    expect(sky).toContain('(visitor ? visitor.label :');
   });
   it('the shared card draws the sky on top and the new call (D496 = A)', () => {
     const card = read('src/components/profile/SharedFullCard.tsx');
